@@ -1,24 +1,27 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Monitor, Moon, Sun } from "react-feather";
+import { Download, Lock, Monitor, Moon, Shield, Sun, Upload } from "react-feather";
 import ProviderKeyCard from "../components/settings/ProviderKeyCard";
 import {
   deleteAllConversations,
+  exportBackupData,
   getProviderKeys,
+  importBackupData,
+  setKeyStorageMode,
   setProviderKey,
   useConversations,
+  useKeyStorageMode,
   useModelCatalog,
   useProviderKeys,
 } from "@/lib/agentStore";
+import { downloadText } from "@/lib/clipboard";
 import { MODEL_PROVIDERS, PROVIDERS, type ModelProvider } from "@/lib/providers";
 
-const FREE_FIRST: ModelProvider[] = [
-  ...MODEL_PROVIDERS.filter(p => PROVIDERS[p].byok && PROVIDERS[p].pricing !== "paid"),
-  ...MODEL_PROVIDERS.filter(p => PROVIDERS[p].byok && PROVIDERS[p].pricing === "paid"),
-  ...MODEL_PROVIDERS.filter(p => !PROVIDERS[p].byok),
-];
+const FREE_PROVIDERS: ModelProvider[] = MODEL_PROVIDERS.filter(p => PROVIDERS[p].pricing !== "paid" && !PROVIDERS[p].customBaseUrl);
+const PAID_PROVIDERS: ModelProvider[] = MODEL_PROVIDERS.filter(p => PROVIDERS[p].pricing === "paid" && !PROVIDERS[p].customBaseUrl);
+const LOCAL_AND_CUSTOM: ModelProvider[] = MODEL_PROVIDERS.filter(p => PROVIDERS[p].customBaseUrl);
 
 type Theme = "light" | "dark" | "system";
 
@@ -35,10 +38,13 @@ function applyTheme(theme: Theme) {
 
 export default function SettingsPage() {
   const keys = useProviderKeys();
+  const storageMode = useKeyStorageMode();
   const conversations = useConversations();
   const { serverAvailability, availability } = useModelCatalog();
   const [theme, setTheme] = useState<Theme>("system");
   const [hash, setHash] = useState("");
+  const [backupMessage, setBackupMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const importRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     try {
@@ -64,17 +70,40 @@ export default function SettingsPage() {
   const usable = availability ? MODEL_PROVIDERS.filter(p => availability[p]) : [];
   const keyCount = Object.keys(keys).length;
 
+  const handleExport = () => {
+    const json = exportBackupData();
+    const date = new Date().toISOString().slice(0, 10);
+    downloadText(`tonychat-backup-${date}.json`, json, "application/json");
+    setBackupMessage({ kind: "ok", text: "Exported chats and custom agents (API keys excluded for safety)." });
+  };
+
+  const handleImport = async (file: File) => {
+    try {
+      const text = await file.text();
+      const { agents, conversations: convs } = importBackupData(text);
+      setBackupMessage({ kind: "ok", text: `Imported ${convs} chats and ${agents} custom agents.` });
+    } catch (error) {
+      setBackupMessage({ kind: "error", text: error instanceof Error ? error.message : "Could not read backup file." });
+    }
+  };
+
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
         <h1 className="text-3xl font-semibold tracking-tight">Settings</h1>
 
         <section className="mt-8">
-          <h2 className="text-lg font-semibold">Model providers</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold">Model providers (BYOK)</h2>
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+              <Shield size={12} /> Zero-Trust Direct Mode supported
+            </span>
+          </div>
           <p className="mt-1 text-sm text-muted">
-            Chat for free with your own key from a provider that has a free tier. Gemini, OpenRouter and Groq need no credit card. Keys stay in this browser and are
-            sent to TonyChat&apos;s server only to forward your own chat requests; they are never stored on the server.
+            Bring your own key — including free tiers from Google Gemini, OpenRouter, Groq &amp; Mistral (no credit card). With{" "}
+            <b>Direct from browser</b> enabled, requests go straight to the provider and your key never touches TonyChat&apos;s server.
           </p>
+
           <div className="mt-3 rounded-2xl border border-line bg-surface px-4 py-3 text-sm">
             {availability === null ? (
               <span className="text-muted">Checking which providers are ready…</span>
@@ -87,23 +116,70 @@ export default function SettingsPage() {
               </span>
             ) : (
               <span>
-                No provider is set up yet. The quickest free option: get a <b>Google AI Studio</b> or <b>OpenRouter</b> key (about a minute, no card) and paste it below.
+                No provider is connected yet. Quickest free start: grab a <b>Google Gemini</b> or <b>OpenRouter</b> key (~1 min, no card) and paste it below.
               </span>
             )}
           </div>
 
           <div className="mt-4 space-y-3">
-            {FREE_FIRST.map((provider, i) => (
-              <div key={provider}>
-                {i === 0 && <h3 className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-subtle">Free and free-tier providers</h3>}
-                {PROVIDERS[provider].pricing === "paid" && PROVIDERS[FREE_FIRST[i - 1]]?.pricing !== "paid" && (
-                  <h3 className="mb-2 mt-6 text-xs font-semibold uppercase tracking-wide text-subtle">Paid providers</h3>
-                )}
-                {!PROVIDERS[provider].byok && PROVIDERS[FREE_FIRST[i - 1]]?.byok && (
-                  <h3 className="mb-2 mt-6 text-xs font-semibold uppercase tracking-wide text-subtle">Self-hosted</h3>
-                )}
-                <ProviderKeyCard provider={provider} entry={keys[provider]} serverReady={Boolean(serverAvailability?.[provider])} highlighted={hash === provider} />
-              </div>
+            <h3 className="mb-2 mt-5 text-xs font-semibold uppercase tracking-wide text-subtle">Free and free-tier providers (No credit card)</h3>
+            {FREE_PROVIDERS.map(provider => (
+              <ProviderKeyCard
+                key={provider}
+                provider={provider}
+                entry={keys[provider]}
+                serverReady={Boolean(serverAvailability?.[provider])}
+                highlighted={hash === provider}
+              />
+            ))}
+
+            <h3 className="mb-2 mt-7 text-xs font-semibold uppercase tracking-wide text-subtle">Paid frontier providers</h3>
+            {PAID_PROVIDERS.map(provider => (
+              <ProviderKeyCard
+                key={provider}
+                provider={provider}
+                entry={keys[provider]}
+                serverReady={Boolean(serverAvailability?.[provider])}
+                highlighted={hash === provider}
+              />
+            ))}
+
+            <h3 className="mb-2 mt-7 text-xs font-semibold uppercase tracking-wide text-subtle">Local models &amp; custom OpenAI-compatible endpoints</h3>
+            {LOCAL_AND_CUSTOM.map(provider => (
+              <ProviderKeyCard
+                key={provider}
+                provider={provider}
+                entry={keys[provider]}
+                serverReady={Boolean(serverAvailability?.[provider])}
+                highlighted={hash === provider}
+              />
+            ))}
+          </div>
+        </section>
+
+        <section className="mt-10">
+          <h2 className="text-lg font-semibold">Key storage privacy</h2>
+          <p className="mt-1 text-sm text-muted">Choose how long API keys remain saved in this browser.</p>
+          <div className="mt-3 inline-flex rounded-xl bg-elevated p-1" role="radiogroup" aria-label="Key storage mode">
+            {(
+              [
+                ["local", "Remember (localStorage)"],
+                ["session", "Session only (cleared on tab close)"],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                role="radio"
+                aria-checked={storageMode === mode}
+                onClick={() => setKeyStorageMode(mode)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+                  storageMode === mode ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg"
+                }`}
+              >
+                {mode === "session" && <Lock size={13} />}
+                {label}
+              </button>
             ))}
           </div>
         </section>
@@ -111,11 +187,13 @@ export default function SettingsPage() {
         <section className="mt-10">
           <h2 className="text-lg font-semibold">Appearance</h2>
           <div className="mt-3 inline-flex rounded-xl bg-elevated p-1" role="radiogroup" aria-label="Theme">
-            {([
-              ["light", "Light", Sun],
-              ["dark", "Dark", Moon],
-              ["system", "System", Monitor],
-            ] as const).map(([value, label, Icon]) => (
+            {(
+              [
+                ["light", "Light", Sun],
+                ["dark", "Dark", Moon],
+                ["system", "System", Monitor],
+              ] as const
+            ).map(([value, label, Icon]) => (
               <button
                 key={value}
                 type="button"
@@ -125,7 +203,9 @@ export default function SettingsPage() {
                   setTheme(value);
                   applyTheme(value);
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${theme === value ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg"}`}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+                  theme === value ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg"
+                }`}
               >
                 <Icon size={14} /> {label}
               </button>
@@ -134,11 +214,28 @@ export default function SettingsPage() {
         </section>
 
         <section className="mt-10">
-          <h2 className="text-lg font-semibold">Your data</h2>
+          <h2 className="text-lg font-semibold">Backup &amp; your data</h2>
           <p className="mt-1 text-sm text-muted">
-            Chats, custom agents and keys are stored only in this browser. Clearing your browser data removes them.
+            Chats, custom agents and keys live only in this browser. Export a JSON backup anytime (API keys are never included in backups).
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" className="btn-secondary" onClick={handleExport}>
+              <Download size={14} /> Export backup (JSON)
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => importRef.current?.click()}>
+              <Upload size={14} /> Import backup
+            </button>
+            <input
+              ref={importRef}
+              type="file"
+              accept=".json,application/json"
+              hidden
+              onChange={e => {
+                const file = e.target.files?.[0];
+                if (file) handleImport(file);
+                e.target.value = "";
+              }}
+            />
             <button
               type="button"
               className="btn-secondary"
@@ -154,13 +251,18 @@ export default function SettingsPage() {
               className="btn-secondary"
               disabled={!keyCount}
               onClick={() => {
-                if (!window.confirm("Remove all API keys saved in this browser?")) return;
+                if (!window.confirm("Remove all API keys and endpoints saved in this browser?")) return;
                 for (const provider of Object.keys(getProviderKeys()) as ModelProvider[]) setProviderKey(provider, null);
               }}
             >
-              Remove all API keys ({keyCount})
+              Remove all keys ({keyCount})
             </button>
           </div>
+          {backupMessage && (
+            <p className={`mt-2 text-xs ${backupMessage.kind === "error" ? "text-red-600 dark:text-red-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+              {backupMessage.text}
+            </p>
+          )}
         </section>
       </div>
     </div>

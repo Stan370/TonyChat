@@ -1,12 +1,11 @@
 "use client";
 
-// Browser-side persistence for agents, favorites and conversations.
-// Everything lives in localStorage so the app works without a database.
-// Writes notify subscribers (and other tabs via the "storage" event) so lists
-// stay in sync across components.
+// Browser-side persistence for agents, favorites, provider keys and conversations.
+// Everything lives in localStorage (or sessionStorage for keys when chosen) so
+// TonyChat works with zero database.
 import { useEffect, useMemo, useState } from "react";
 import { BUILTIN_AGENTS, DEFAULT_AGENT_ID, LEGACY_AGENT_IDS, getBuiltinAgent } from "@/lib/agents";
-import { allModelConfigs } from "@/lib/modelConfig";
+import { allModelConfigs, modelRef } from "@/lib/modelConfig";
 import { MODEL_PROVIDERS, PROVIDERS, type ModelProvider } from "@/lib/providers";
 import type { Agent, Attachment, ChatMessage, Conversation, ModelProviderConfig, ProviderAvailability } from "@/lib/types";
 
@@ -16,6 +15,7 @@ const KEYS = {
   recents: "tonychat.recentAgents",
   selectedModel: "tonychat.selectedModel",
   providerKeys: "tonychat.providerKeys",
+  keyStorageMode: "tonychat.keyStorageMode",
   conversations: "tonychat.conversations",
   messages: (conversationId: string) => `tonychat.messages.${conversationId}`,
   /** One history per agent, written by the previous version of the chat page. */
@@ -48,10 +48,11 @@ if (typeof window !== "undefined") {
   });
 }
 
-function read<T>(key: string, fallback: T): T {
+function read<T>(key: string, fallback: T, storage: "local" | "session" = "local"): T {
   if (typeof window === "undefined") return fallback;
   try {
-    const raw = window.localStorage.getItem(key);
+    const store = storage === "session" ? window.sessionStorage : window.localStorage;
+    const raw = store.getItem(key);
     return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
     return fallback;
@@ -72,30 +73,21 @@ function pruneOldestConversation(keep: string): boolean {
   return true;
 }
 
-function write(key: string, value: unknown, { silent = false } = {}) {
+function write(key: string, value: unknown, { silent = false, storage = "local" }: { silent?: boolean; storage?: "local" | "session" } = {}) {
   const serialized = JSON.stringify(value);
+  const store = storage === "session" ? window.sessionStorage : window.localStorage;
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
-      window.localStorage.setItem(key, serialized);
+      store.setItem(key, serialized);
       break;
     } catch (error) {
-      if (!isQuotaError(error) || !pruneOldestConversation(key)) {
-        // Storage disabled or still full: the app keeps working, it just won't persist.
+      if (storage === "session" || !isQuotaError(error) || !pruneOldestConversation(key)) {
         console.warn(`[agentStore] could not save ${key}`, error);
         break;
       }
     }
   }
   if (!silent) notify();
-}
-
-function remove(key: string) {
-  try {
-    window.localStorage.removeItem(key);
-  } catch {
-    // ignore
-  }
-  notify();
 }
 
 /** Re-reads `getValue` whenever the store changes. Server render uses `initial`. */
@@ -162,14 +154,9 @@ export function deleteCustomAgent(id: string) {
   write(KEYS.conversations, readConversations().filter(c => c.agentId !== id));
 }
 
-/**
- * Agent saved under the original "selectedAgent" key. Built-in ids are mapped to
- * the new catalog; anything else is imported as a custom agent so it isn't lost.
- */
 let takenLegacyAgent: { agent: Agent | undefined } | null = null;
 
 export function takeLegacySelectedAgent(): Agent | undefined {
-  // Cached so a repeated call in the same page view (e.g. React Strict Mode) gets the same answer.
   if (takenLegacyAgent) return takenLegacyAgent.agent;
   const legacy = read<Agent | null>(KEYS.legacySelectedAgent, null);
   if (!legacy) return undefined;
@@ -222,7 +209,6 @@ export function saveModel(model: string) {
 
 let legacyMigrated = false;
 
-/** Turns per-agent histories from the previous version into conversations (once). */
 function migrateLegacyHistory() {
   if (legacyMigrated || typeof window === "undefined") return;
   legacyMigrated = true;
@@ -329,6 +315,76 @@ export function titleFromText(text: string): string {
   return clean.length > 60 ? `${clean.slice(0, 57)}…` : clean || "New chat";
 }
 
+// ---- Backup & Export (excludes API keys for safety) -------------------------------
+
+interface TonyChatBackup {
+  v: 1;
+  exportedAt: string;
+  customAgents: Agent[];
+  favorites: string[];
+  conversations: Conversation[];
+  messages: Record<string, ChatMessage[]>;
+}
+
+export function exportBackupData(): string {
+  const conversations = readConversations();
+  const messages: Record<string, ChatMessage[]> = {};
+  for (const c of conversations) {
+    messages[c.id] = loadMessages(c.id);
+  }
+  const backup: TonyChatBackup = {
+    v: 1,
+    exportedAt: new Date().toISOString(),
+    customAgents: getCustomAgents(),
+    favorites: getFavorites(),
+    conversations,
+    messages,
+  };
+  return JSON.stringify(backup, null, 2);
+}
+
+export function importBackupData(raw: string): { agents: number; conversations: number } {
+  const parsed = JSON.parse(raw) as Partial<TonyChatBackup>;
+  if (parsed.v !== 1) throw new Error("Unsupported backup format.");
+
+  let agentsImported = 0;
+  if (Array.isArray(parsed.customAgents)) {
+    const existing = getCustomAgents();
+    const byId = new Map(existing.map(a => [a.id, a]));
+    for (const agent of parsed.customAgents) {
+      if (agent && typeof agent.id === "string" && typeof agent.name === "string" && typeof agent.systemPrompt === "string") {
+        byId.set(agent.id, { ...agent, custom: true, featured: false });
+        agentsImported++;
+      }
+    }
+    write(KEYS.customAgents, Array.from(byId.values()), { silent: true });
+  }
+
+  if (Array.isArray(parsed.favorites)) {
+    const merged = Array.from(new Set([...getFavorites(), ...parsed.favorites.filter(f => typeof f === "string")]));
+    write(KEYS.favorites, merged, { silent: true });
+  }
+
+  let convsImported = 0;
+  if (Array.isArray(parsed.conversations)) {
+    const existing = readConversations();
+    const byId = new Map(existing.map(c => [c.id, c]));
+    for (const c of parsed.conversations) {
+      if (c && typeof c.id === "string" && typeof c.agentId === "string") {
+        byId.set(c.id, c);
+        const msgs = parsed.messages?.[c.id];
+        if (Array.isArray(msgs)) saveMessages(c.id, msgs);
+        convsImported++;
+      }
+    }
+    write(KEYS.conversations, Array.from(byId.values()));
+  } else {
+    notify();
+  }
+
+  return { agents: agentsImported, conversations: convsImported };
+}
+
 // ---- Share links ------------------------------------------------------------------
 
 interface SharedAgentPayload {
@@ -360,7 +416,6 @@ function fromBase64Url(encoded: string): string {
 
 const SAFE_COLOR = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\))$/i;
 
-/** Link that opens a built-in agent, or lets someone import a custom agent into their own browser. */
 export function buildShareUrl(agent: Agent): string {
   const origin = window.location.origin;
   if (!agent.custom) return `${origin}/store?agent=${encodeURIComponent(agent.id)}`;
@@ -380,7 +435,6 @@ export function buildShareUrl(agent: Agent): string {
   return `${origin}/store?share=${toBase64Url(JSON.stringify(payload))}`;
 }
 
-/** Decode a share payload into an unsaved agent, or undefined if it is invalid. */
 export function decodeSharedAgent(encoded: string): Agent | undefined {
   try {
     const p = JSON.parse(fromBase64Url(encoded)) as Partial<SharedAgentPayload>;
@@ -392,7 +446,6 @@ export function decodeSharedAgent(encoded: string): Agent | undefined {
       description: str(p.description, 300),
       category: str(p.category, 40) || "General",
       tags: Array.isArray(p.tags) ? p.tags.filter(t => typeof t === "string").slice(0, 8) : [],
-      // Only emoji avatars or same-origin paths, never external URLs.
       avatar:
         typeof p.avatar === "string" && ((p.avatar.startsWith("/") && !p.avatar.startsWith("//")) || [...p.avatar].length <= 4)
           ? p.avatar
@@ -411,19 +464,53 @@ export function decodeSharedAgent(encoded: string): Agent | undefined {
 
 // ---- Provider keys ("bring your own key") -------------------------------------------
 
+export type KeyStorageMode = "local" | "session";
+
 export interface ProviderKeyEntry {
-  key: string;
+  /** API key (may be empty for local Ollama or keyless Custom endpoints). */
+  key?: string;
   /** Endpoint region for providers with several (see PROVIDERS[...].regions). */
   region?: string;
-  /** Models the key unlocked when it was verified. */
+  /** Custom endpoint Base URL (for Ollama or Custom OpenAI-compatible provider). */
+  baseURL?: string;
+  /** When true, chat & key checks talk directly from the browser (Zero-Trust). */
+  direct?: boolean;
+  /** Models discovered from the provider API when the key was verified. */
   models?: ModelProviderConfig[];
+  /** Custom model IDs manually added by the user. */
+  customModels?: string[];
   verifiedAt?: string;
 }
 
 export type ProviderKeys = Partial<Record<ModelProvider, ProviderKeyEntry>>;
 
+export function getKeyStorageMode(): KeyStorageMode {
+  return read<KeyStorageMode>(KEYS.keyStorageMode, "local");
+}
+
+export function useKeyStorageMode(): KeyStorageMode {
+  return useStoreValue(getKeyStorageMode, "local");
+}
+
+/** Switch key persistence between localStorage and sessionStorage, migrating existing keys. */
+export function setKeyStorageMode(mode: KeyStorageMode) {
+  if (typeof window === "undefined") return;
+  const current = getProviderKeys();
+  write(KEYS.keyStorageMode, mode, { silent: true });
+  if (mode === "session") {
+    write(KEYS.providerKeys, current, { silent: true, storage: "session" });
+    window.localStorage.removeItem(KEYS.providerKeys);
+  } else {
+    write(KEYS.providerKeys, current, { silent: true, storage: "local" });
+    window.sessionStorage.removeItem(KEYS.providerKeys);
+  }
+  notify();
+}
+
 export function getProviderKeys(): ProviderKeys {
-  return read<ProviderKeys>(KEYS.providerKeys, {});
+  const local = read<ProviderKeys>(KEYS.providerKeys, {}, "local");
+  const session = read<ProviderKeys>(KEYS.providerKeys, {}, "session");
+  return { ...local, ...session };
 }
 
 export function useProviderKeys(): ProviderKeys {
@@ -431,27 +518,55 @@ export function useProviderKeys(): ProviderKeys {
 }
 
 export function setProviderKey(provider: ModelProvider, entry: ProviderKeyEntry | null) {
+  const mode = getKeyStorageMode();
   const keys = { ...getProviderKeys() };
   if (entry) keys[provider] = entry;
   else delete keys[provider];
-  write(KEYS.providerKeys, keys);
+  if (typeof window !== "undefined") {
+    const otherStore = mode === "session" ? window.localStorage : window.sessionStorage;
+    otherStore.removeItem(KEYS.providerKeys);
+  }
+  write(KEYS.providerKeys, keys, { storage: mode });
 }
 
-/** Headers that send the visitor's own key for one provider with a request. */
+export function isProviderEntryConfigured(provider: ModelProvider, entry?: ProviderKeyEntry): boolean {
+  if (!entry) return false;
+  const info = PROVIDERS[provider];
+  if (!info.byok) return false;
+  if (info.customBaseUrl) return Boolean(entry.baseURL?.trim());
+  return Boolean(entry.key?.trim());
+}
+
+/** True when a provider should execute directly from the browser (Zero-Trust mode). */
+export function shouldUseDirectMode(provider: ModelProvider): boolean {
+  const entry = getProviderKeys()[provider];
+  if (!isProviderEntryConfigured(provider, entry)) return false;
+  const info = PROVIDERS[provider];
+  if (entry?.direct !== undefined) return entry.direct;
+  return Boolean(info.browserDirect);
+}
+
+/** Headers that send the visitor's own key/region/baseURL for one provider to the proxy. */
 export function providerHeaders(provider: ModelProvider): Record<string, string> {
   const entry = getProviderKeys()[provider];
-  if (!entry?.key) return {};
-  return { "X-Provider-Key": entry.key, ...(entry.region ? { "X-Provider-Region": entry.region } : {}) };
+  if (!entry) return {};
+  const headers: Record<string, string> = {};
+  if (entry.key?.trim()) headers["X-Provider-Key"] = entry.key.trim();
+  if (entry.region) headers["X-Provider-Region"] = entry.region;
+  if (entry.baseURL?.trim() && PROVIDERS[provider].customBaseUrl) {
+    headers["X-Provider-Base-Url"] = entry.baseURL.trim();
+  }
+  return headers;
 }
 
 // ---- Model catalog -------------------------------------------------------------------
 
 export interface ModelCatalog {
-  /** Built-in plus discovered models, without duplicates. */
+  /** Built-in plus discovered/custom models, without duplicates. */
   models: ModelProviderConfig[];
-  /** Discovered models only (pass to resolveModel / pickAvailableModel as `extra`). */
+  /** Discovered/custom models only (pass to resolveModel / pickAvailableModel as `extra`). */
   extraModels: ModelProviderConfig[];
-  /** Providers usable now: configured on the server, or with the visitor's own key. Null until loaded. */
+  /** Providers usable now: configured on the server, or with the visitor's own key/endpoint. Null until loaded. */
   availability: ProviderAvailability | null;
   /** Providers configured on the server. */
   serverAvailability: ProviderAvailability | null;
@@ -464,13 +579,23 @@ interface ServerCatalog {
 }
 
 let serverCatalogCache: Promise<ServerCatalog | null> | null = null;
+const serverCatalogListeners = new Set<() => void>();
 
-function loadServerCatalog(): Promise<ServerCatalog | null> {
-  serverCatalogCache ??= fetch("/api/models")
-    .then(res => (res.ok ? res.json() : null))
-    .then(data => (data?.providers ? { providers: data.providers, models: Array.isArray(data.models) ? data.models : [] } : null))
-    .catch(() => null);
+function loadServerCatalog(force = false): Promise<ServerCatalog | null> {
+  if (force || !serverCatalogCache) {
+    serverCatalogCache = fetch("/api/models", { cache: force ? "no-store" : "default" })
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => (data?.providers ? { providers: data.providers, models: Array.isArray(data.models) ? data.models : [] } : null))
+      .catch(() => null);
+  }
   return serverCatalogCache;
+}
+
+/** Force re-fetching /api/models (e.g. after a server-side key fails health check). */
+export function refreshServerCatalog() {
+  loadServerCatalog(true).then(() => {
+    serverCatalogListeners.forEach(fn => fn());
+  });
 }
 
 export function useModelCatalog(): ModelCatalog {
@@ -479,29 +604,59 @@ export function useModelCatalog(): ModelCatalog {
 
   useEffect(() => {
     let cancelled = false;
-    loadServerCatalog().then(data => {
-      if (!cancelled) setServer({ data, loaded: true });
-    });
+    const sync = () => {
+      loadServerCatalog().then(data => {
+        if (!cancelled) setServer({ data, loaded: true });
+      });
+    };
+    sync();
+    serverCatalogListeners.add(sync);
     return () => {
       cancelled = true;
+      serverCatalogListeners.delete(sync);
     };
   }, []);
 
   return useMemo(() => {
     const extraModels: ModelProviderConfig[] = [];
     const seen = new Set(allModelConfigs.map(m => m.model));
-    for (const model of [...(server.data?.models ?? []), ...MODEL_PROVIDERS.flatMap(p => keys[p]?.models ?? [])]) {
+
+    const userCustomModels: ModelProviderConfig[] = MODEL_PROVIDERS.flatMap(provider =>
+      (keys[provider]?.customModels ?? [])
+        .map(id => id.trim())
+        .filter(Boolean)
+        .map(apiModel => ({
+          modelProvider: provider,
+          model: modelRef(provider, apiModel),
+          apiModel,
+          label: apiModel,
+          description: provider === "custom" ? "Custom endpoint model" : "Custom model ID",
+          free: PROVIDERS[provider].pricing === "free",
+          discovered: true,
+          maxTokens: PROVIDERS[provider].maxTokens,
+        })),
+    );
+
+    const candidates = [
+      ...(server.data?.models ?? []),
+      ...MODEL_PROVIDERS.flatMap(p => keys[p]?.models ?? []),
+      ...userCustomModels,
+    ];
+
+    for (const model of candidates) {
       if (!seen.has(model.model)) {
         seen.add(model.model);
         extraModels.push(model);
       }
     }
+
     const serverAvailability = server.data?.providers ?? null;
     const availability = server.loaded
       ? (Object.fromEntries(
-          MODEL_PROVIDERS.map(p => [p, Boolean(serverAvailability?.[p]) || Boolean(PROVIDERS[p].byok && keys[p]?.key)]),
+          MODEL_PROVIDERS.map(p => [p, Boolean(serverAvailability?.[p]) || isProviderEntryConfigured(p, keys[p])]),
         ) as ProviderAvailability)
       : null;
+
     return { models: [...allModelConfigs, ...extraModels], extraModels, availability, serverAvailability, loaded: server.loaded };
   }, [keys, server]);
 }

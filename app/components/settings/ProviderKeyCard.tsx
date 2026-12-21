@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, CheckCircle, ExternalLink, Eye, EyeOff, Trash2 } from "react-feather";
+import { AlertTriangle, CheckCircle, ExternalLink, Eye, EyeOff, Shield, Trash2 } from "react-feather";
 import { PricingBadge } from "../ModelSelect";
-import { setProviderKey, type ProviderKeyEntry } from "@/lib/agentStore";
+import { isProviderEntryConfigured, setProviderKey, type ProviderKeyEntry } from "@/lib/agentStore";
+import { verifyKeyDirect } from "@/lib/browserDirect";
 import { PROVIDERS, type ModelProvider } from "@/lib/providers";
+import type { ModelProviderConfig } from "@/lib/types";
 
 interface ProviderKeyCardProps {
   provider: ModelProvider;
@@ -18,40 +20,73 @@ function mask(key: string) {
   return key.length <= 8 ? "••••" : `${key.slice(0, 4)}…${key.slice(-4)}`;
 }
 
-/** One provider: what's free, where to get a key, and a field to save and test your own key. */
+/** One provider: pricing notes, direct/proxy toggle, custom URL / model IDs, and key verification. */
 export default function ProviderKeyCard({ provider, entry, serverReady, highlighted }: ProviderKeyCardProps) {
   const info = PROVIDERS[provider];
   const regions = info.regions ? Object.entries(info.regions) : [];
+  const configured = isProviderEntryConfigured(provider, entry);
+
   const [value, setValue] = useState("");
+  const [baseURL, setBaseURL] = useState(entry?.baseURL ?? info.baseURL ?? "");
+  const [customModelsText, setCustomModelsText] = useState((entry?.customModels ?? []).join(", "));
   const [show, setShow] = useState(false);
   const [region, setRegion] = useState(entry?.region ?? regions[0]?.[0] ?? "");
+  const [direct, setDirect] = useState<boolean>(entry?.direct ?? Boolean(info.browserDirect));
   const [status, setStatus] = useState<{ kind: "idle" | "checking" | "ok" | "error"; message?: string }>({ kind: "idle" });
 
   const save = async () => {
-    const key = value.trim() || entry?.key;
-    if (!key) {
+    const key = value.trim() || entry?.key?.trim() || "";
+    const url = info.customBaseUrl ? baseURL.trim().replace(/\/+$/, "") : undefined;
+    const customModels = customModelsText
+      .split(/[,\n]/)
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    if (info.customBaseUrl && !url) {
+      setStatus({ kind: "error", message: "Enter a Base URL first." });
+      return;
+    }
+    if (!info.allowEmptyKey && !key) {
       setStatus({ kind: "error", message: "Paste a key first." });
       return;
     }
+
     setStatus({ kind: "checking" });
-    try {
-      const response = await fetch("/api/models", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Provider-Key": key, ...(region ? { "X-Provider-Region": region } : {}) },
-        body: JSON.stringify({ provider }),
-      });
-      const result = await response.json().catch(() => ({ ok: false, message: `Check failed (HTTP ${response.status}).` }));
-      if (!result.ok) {
-        setStatus({ kind: "error", message: result.message });
-        return;
+    let usedDirect = direct && Boolean(info.browserDirect);
+    let result: { ok: boolean; message: string; models?: ModelProviderConfig[] };
+
+    if (usedDirect) {
+      const directRes = await verifyKeyDirect({ provider, apiKey: key, baseURL: url, region: region || undefined });
+      if (directRes.ok) {
+        result = directRes;
+      } else if (directRes.corsOrNetwork && provider !== "ollama") {
+        usedDirect = false;
+        result = await verifyViaProxy(provider, key, region, url);
+      } else {
+        result = directRes;
       }
-      setProviderKey(provider, { key, region: region || undefined, models: result.models, verifiedAt: new Date().toISOString() });
-      setValue("");
-      const count = Array.isArray(result.models) && result.models.length ? ` ${result.models.length} models available.` : "";
-      setStatus({ kind: "ok", message: `${result.message}${count}` });
-    } catch {
-      setStatus({ kind: "error", message: "Couldn't reach TonyChat's server. Check your connection." });
+    } else {
+      result = await verifyViaProxy(provider, key, region, url);
     }
+
+    if (!result.ok) {
+      setStatus({ kind: "error", message: result.message });
+      return;
+    }
+
+    setProviderKey(provider, {
+      key: key || undefined,
+      baseURL: url,
+      region: region || undefined,
+      direct: usedDirect,
+      models: result.models,
+      customModels: customModels.length ? customModels : undefined,
+      verifiedAt: new Date().toISOString(),
+    });
+    setValue("");
+    const totalModels = (result.models?.length ?? 0) + customModels.length;
+    const count = totalModels ? ` ${totalModels} model${totalModels === 1 ? "" : "s"} available.` : "";
+    setStatus({ kind: "ok", message: `${result.message}${count}` });
   };
 
   return (
@@ -60,11 +95,18 @@ export default function ProviderKeyCard({ provider, entry, serverReady, highligh
         <span className="h-2.5 w-2.5 rounded-full" style={{ background: info.color }} />
         <h3 className="font-semibold">{info.label}</h3>
         <PricingBadge pricing={info.pricing} />
-        <span className="ml-auto text-xs">
-          {entry?.key ? (
-            <span className="inline-flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
-              <CheckCircle size={13} /> Your key {mask(entry.key)}
-            </span>
+        <span className="ml-auto flex items-center gap-2 text-xs">
+          {configured ? (
+            <>
+              {(entry?.direct ?? info.browserDirect) && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                  <Shield size={11} /> Direct
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
+                <CheckCircle size={13} /> {entry?.key ? `Your key ${mask(entry.key)}` : "Connected"}
+              </span>
+            </>
           ) : serverReady ? (
             <span className="inline-flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
               <CheckCircle size={13} /> Ready on this server
@@ -74,6 +116,7 @@ export default function ProviderKeyCard({ provider, entry, serverReady, highligh
           )}
         </span>
       </div>
+
       <p className="mt-2 text-sm text-muted">{info.freeNote}</p>
       {info.privacyNote && (
         <p className="mt-1.5 inline-flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300">
@@ -81,70 +124,134 @@ export default function ProviderKeyCard({ provider, entry, serverReady, highligh
         </p>
       )}
 
-      {info.byok ? (
-        <>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <div className="relative min-w-[14rem] flex-1">
-              <input
-                type={show ? "text" : "password"}
-                value={value}
-                onChange={e => setValue(e.target.value)}
-                onKeyDown={e => e.key === "Enter" && save()}
-                placeholder={entry?.key ? `Replace key (${mask(entry.key)})` : `Paste your ${info.label} API key`}
-                aria-label={`${info.label} API key`}
-                autoComplete="off"
-                spellCheck={false}
-                className="input pr-9 font-mono text-[13px]"
-              />
-              <button type="button" onClick={() => setShow(s => !s)} className="absolute right-1.5 top-1.5 rounded-md p-1 text-subtle hover:text-fg" aria-label={show ? "Hide key" : "Show key"}>
-                {show ? <EyeOff size={15} /> : <Eye size={15} />}
-              </button>
-            </div>
-            {regions.length > 0 && (
-              <select value={region} onChange={e => setRegion(e.target.value)} aria-label={`${info.label} region`} className="input w-auto">
-                {regions.map(([id, r]) => (
-                  <option key={id} value={id}>
-                    {r.label}
-                  </option>
-                ))}
-              </select>
-            )}
-            <button type="button" onClick={save} disabled={status.kind === "checking"} className="btn-primary">
-              {status.kind === "checking" ? "Checking…" : entry?.key && !value ? "Re-check" : "Save and test"}
+      <div className="mt-4 space-y-2.5">
+        {info.customBaseUrl && (
+          <input
+            type="url"
+            value={baseURL}
+            onChange={e => setBaseURL(e.target.value)}
+            placeholder={provider === "ollama" ? "http://localhost:11434/v1" : "https://api.example.com/v1"}
+            aria-label={`${info.label} Base URL`}
+            spellCheck={false}
+            className="input font-mono text-[13px]"
+          />
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          <div className="relative min-w-[14rem] flex-1">
+            <input
+              type={show ? "text" : "password"}
+              value={value}
+              onChange={e => setValue(e.target.value)}
+              onKeyDown={e => e.key === "Enter" && save()}
+              placeholder={
+                entry?.key
+                  ? `Replace key (${mask(entry.key)})`
+                  : info.allowEmptyKey
+                    ? "API key (optional for local servers)"
+                    : `Paste your ${info.label} API key`
+              }
+              aria-label={`${info.label} API key`}
+              autoComplete="off"
+              spellCheck={false}
+              className="input pr-9 font-mono text-[13px]"
+            />
+            <button
+              type="button"
+              onClick={() => setShow(s => !s)}
+              className="absolute right-1.5 top-1.5 rounded-md p-1 text-subtle hover:text-fg"
+              aria-label={show ? "Hide key" : "Show key"}
+            >
+              {show ? <EyeOff size={15} /> : <Eye size={15} />}
             </button>
-            {entry?.key && (
-              <button
-                type="button"
-                onClick={() => {
-                  setProviderKey(provider, null);
-                  setStatus({ kind: "idle" });
-                }}
-                className="btn-secondary px-2.5"
-                aria-label={`Remove ${info.label} key`}
-                title="Remove key"
-              >
-                <Trash2 size={15} />
-              </button>
-            )}
           </div>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          {regions.length > 0 && (
+            <select value={region} onChange={e => setRegion(e.target.value)} aria-label={`${info.label} region`} className="input w-auto">
+              {regions.map(([id, r]) => (
+                <option key={id} value={id}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          )}
+          <button type="button" onClick={save} disabled={status.kind === "checking"} className="btn-primary">
+            {status.kind === "checking" ? "Checking…" : configured && !value ? "Re-check" : "Save and test"}
+          </button>
+          {configured && (
+            <button
+              type="button"
+              onClick={() => {
+                setProviderKey(provider, null);
+                setStatus({ kind: "idle" });
+              }}
+              className="btn-secondary px-2.5"
+              aria-label={`Remove ${info.label} configuration`}
+              title="Remove"
+            >
+              <Trash2 size={15} />
+            </button>
+          )}
+        </div>
+
+        {(provider === "custom" || configured) && (
+          <input
+            value={customModelsText}
+            onChange={e => setCustomModelsText(e.target.value)}
+            placeholder={
+              provider === "custom"
+                ? "Custom model IDs (comma-separated, e.g. qwen-max, llama-3.3-70b)"
+                : "Optional extra model IDs (comma-separated, e.g. newly released models)"
+            }
+            aria-label={`${info.label} custom model IDs`}
+            className="input font-mono text-xs"
+          />
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
             {info.keyUrl && (
               <a href={info.keyUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-accent hover:underline">
                 {info.pricing === "paid" ? "Get an API key" : "Get a free key"} <ExternalLink size={12} />
               </a>
             )}
-            {status.message && (
-              <span role="status" className={status.kind === "error" ? "text-red-600 dark:text-red-400" : "text-emerald-600 dark:text-emerald-400"}>
-                {status.message}
-              </span>
+            {info.browserDirect && (
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted">
+                <input
+                  type="checkbox"
+                  checked={direct}
+                  onChange={e => setDirect(e.target.checked)}
+                  disabled={provider === "ollama"}
+                  className="rounded border-line accent-accent"
+                />
+                <span>Direct from browser (Zero-Trust)</span>
+              </label>
             )}
           </div>
-        </>
-      ) : (
-        <p className="mt-3 rounded-xl bg-elevated px-3 py-2 font-mono text-xs text-muted">
-          {serverReady ? "Connected: models from your Ollama server appear in the model picker." : `Not configured. On the server set ${info.envBaseUrl}=http://localhost:11434/v1 and run \`ollama pull qwen3\`.`}
-        </p>
-      )}
+          {status.message && (
+            <span role="status" className={status.kind === "error" ? "text-red-600 dark:text-red-400" : "text-emerald-600 dark:text-emerald-400"}>
+              {status.message}
+            </span>
+          )}
+        </div>
+      </div>
     </section>
   );
+}
+
+async function verifyViaProxy(provider: ModelProvider, apiKey: string, region?: string, baseURL?: string) {
+  try {
+    const response = await fetch("/api/models", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(apiKey ? { "X-Provider-Key": apiKey } : {}),
+        ...(region ? { "X-Provider-Region": region } : {}),
+        ...(baseURL ? { "X-Provider-Base-Url": baseURL } : {}),
+      },
+      body: JSON.stringify({ provider }),
+    });
+    return await response.json().catch(() => ({ ok: false, message: `Check failed (HTTP ${response.status}).` }));
+  } catch {
+    return { ok: false, message: "Couldn't reach TonyChat's server. Check your connection." };
+  }
 }
