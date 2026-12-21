@@ -1,0 +1,13 @@
+services:
+  tonychat:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_SITE_URL=http://localhost:3000
+      # Optional: connect self-hosted TonyChat to an Ollama instance running on the host
+      # - OLLAMA_BASE_URL=http://host.docker.internal:11434/v1
+    env_file:
+      - path: .env.local
+        required: false
+    restart: unless-stopped
