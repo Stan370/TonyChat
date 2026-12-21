@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { signIn as nextAuthSignIn, signOut as nextAuthSignOut } from "next-auth/react";
 import SignInModal from "./SignInModal";
+import type { AuthFormMode } from "./CredentialsAuthForm";
 import {
   applySyncedSnapshot,
   getLocalSyncSnapshot,
@@ -32,7 +33,9 @@ interface AccountResponse {
   user: AccountUser | null;
   profile: AccountProfile | null;
   linkedProviders: string[];
+  hasPassword: boolean;
   configuredProviders: OAuthProviderId[];
+  credentialsEnabled: boolean;
   cloudSyncEnabled: boolean;
 }
 
@@ -42,16 +45,21 @@ interface AuthContextValue {
   user: AccountUser | null;
   profile: AccountProfile | null;
   linkedProviders: string[];
+  hasPassword: boolean;
   configuredProviders: OAuthProviderId[];
+  credentialsEnabled: boolean;
   cloudSyncEnabled: boolean;
   syncStatus: SyncStatus;
   lastSyncedAt: string | null;
   signInWithProvider: (provider: OAuthProviderId, redirectTo?: string) => Promise<void>;
+  signInWithCredentials: (email: string, password: string) => Promise<{ ok: boolean; message?: string }>;
+  registerAccount: (payload: { name: string; email: string; password: string }) => Promise<{ ok: boolean; message?: string }>;
+  updatePassword: (payload: { currentPassword?: string; newPassword: string }) => Promise<{ ok: boolean; mode?: "set" | "updated"; message?: string }>;
   signOutAccount: () => Promise<void>;
   syncNow: () => Promise<boolean>;
   updateProfile: (patch: { name?: string; bio?: string; preferredModel?: string }) => Promise<{ ok: boolean; message?: string }>;
   deleteAccount: () => Promise<{ ok: boolean; message?: string }>;
-  openSignInModal: () => void;
+  openSignInModal: (mode?: AuthFormMode) => void;
   refresh: () => Promise<void>;
 }
 
@@ -70,12 +78,15 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     user: null,
     profile: null,
     linkedProviders: [],
+    hasPassword: false,
     configuredProviders: [],
+    credentialsEnabled: false,
     cloudSyncEnabled: false,
   });
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("idle");
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [showSignInModal, setShowSignInModal] = useState(false);
+  const [signInModalMode, setSignInModalMode] = useState<AuthFormMode>("signin");
 
   const syncedUserIdRef = useRef<string | null>(null);
   const convTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
@@ -219,6 +230,71 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     await nextAuthSignIn(provider, { redirectTo: target || "/" });
   }, []);
 
+  const signInWithCredentials = useCallback(
+    async (email: string, password: string): Promise<{ ok: boolean; message?: string }> => {
+      try {
+        const res = await nextAuthSignIn("credentials", {
+          email: email.trim().toLowerCase(),
+          password,
+          redirect: false,
+        });
+        if (!res || res.error) {
+          return { ok: false, message: "Invalid email or password." };
+        }
+        await fetchAccount();
+        return { ok: true };
+      } catch {
+        return { ok: false, message: "Could not sign in right now. Please try again." };
+      }
+    },
+    [fetchAccount],
+  );
+
+  const registerAccount = useCallback(
+    async (payload: { name: string; email: string; password: string }): Promise<{ ok: boolean; message?: string }> => {
+      try {
+        const res = await fetch("/api/account/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          return { ok: false, message: data?.message || "Could not create account." };
+        }
+        const login = await signInWithCredentials(payload.email, payload.password);
+        if (!login.ok) {
+          return { ok: false, message: "Account created! Please switch to Sign in with your email and password." };
+        }
+        return { ok: true };
+      } catch {
+        return { ok: false, message: "Network error while creating account." };
+      }
+    },
+    [signInWithCredentials],
+  );
+
+  const updatePassword = useCallback(
+    async (payload: { currentPassword?: string; newPassword: string }): Promise<{ ok: boolean; mode?: "set" | "updated"; message?: string }> => {
+      try {
+        const res = await fetch("/api/account/password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          return { ok: false, message: data?.message || "Could not update password." };
+        }
+        await fetchAccount();
+        return { ok: true, mode: data?.mode };
+      } catch {
+        return { ok: false, message: "Network error while updating password." };
+      }
+    },
+    [fetchAccount],
+  );
+
   const signOutAccount = useCallback(async () => {
     registerCloudSyncSink(null);
     await nextAuthSignOut({ redirectTo: "/" });
@@ -256,10 +332,14 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     }
   }, []);
 
-  const openSignInModal = useCallback(() => {
-    setShowSignInModal(true);
-    void fetchAccount({ showLoading: account.configuredProviders.length === 0 });
-  }, [account.configuredProviders.length, fetchAccount]);
+  const openSignInModal = useCallback(
+    (mode: AuthFormMode = "signin") => {
+      setSignInModalMode(mode);
+      setShowSignInModal(true);
+      void fetchAccount({ showLoading: !account.credentialsEnabled && account.configuredProviders.length === 0 });
+    },
+    [account.configuredProviders.length, account.credentialsEnabled, fetchAccount],
+  );
 
   const refresh = useCallback(() => fetchAccount(), [fetchAccount]);
 
@@ -271,11 +351,16 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
         user: account.user,
         profile: account.profile,
         linkedProviders: account.linkedProviders,
+        hasPassword: account.hasPassword,
         configuredProviders: account.configuredProviders,
+        credentialsEnabled: account.credentialsEnabled,
         cloudSyncEnabled: account.cloudSyncEnabled,
         syncStatus,
         lastSyncedAt,
         signInWithProvider,
+        signInWithCredentials,
+        registerAccount,
+        updatePassword,
         signOutAccount,
         syncNow,
         updateProfile,
@@ -285,7 +370,7 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
       }}
     >
       {children}
-      {showSignInModal && <SignInModal onClose={() => setShowSignInModal(false)} />}
+      {showSignInModal && <SignInModal initialMode={signInModalMode} onClose={() => setShowSignInModal(false)} />}
     </AuthContext.Provider>
   );
 }

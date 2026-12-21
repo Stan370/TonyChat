@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { auth, getConfiguredOAuthProviders, isDatabaseConfigured } from "@/auth";
+import { auth, getConfiguredOAuthProviders, isCredentialsAuthEnabled, isDatabaseConfigured } from "@/auth";
 import { getDb } from "@/lib/db";
 import { accounts, users } from "@/lib/db/schema";
 
@@ -15,9 +15,10 @@ async function safeAuth() {
   }
 }
 
-/** GET /api/account — returns current session, profile, OAuth providers, and cloud sync status. */
+/** GET /api/account — returns current session, profile, auth providers, and cloud sync status. */
 export async function GET() {
   const configuredProviders = getConfiguredOAuthProviders();
+  const credentialsEnabled = isCredentialsAuthEnabled();
   const cloudSyncEnabled = isDatabaseConfigured();
   const session = await safeAuth();
 
@@ -28,7 +29,9 @@ export async function GET() {
         user: null,
         profile: null,
         linkedProviders: [],
+        hasPassword: false,
         configuredProviders,
+        credentialsEnabled,
         cloudSyncEnabled,
       },
       { headers: { "Cache-Control": "no-store" } },
@@ -38,6 +41,7 @@ export async function GET() {
   const db = getDb();
   let profile: { bio: string | null; preferredModel: string | null; createdAt: string | null } | null = null;
   let linkedProviders: string[] = [];
+  let hasPassword = false;
   let userName = session.user.name ?? null;
   let userEmail = session.user.email ?? null;
   let userImage = session.user.image ?? null;
@@ -49,6 +53,7 @@ export async function GET() {
         userName = row.name ?? userName;
         userEmail = row.email ?? userEmail;
         userImage = row.image ?? userImage;
+        hasPassword = Boolean(row.passwordHash);
         profile = {
           bio: row.bio ?? null,
           preferredModel: row.preferredModel ?? null,
@@ -73,7 +78,9 @@ export async function GET() {
       },
       profile,
       linkedProviders,
+      hasPassword,
       configuredProviders,
+      credentialsEnabled,
       cloudSyncEnabled,
     },
     { headers: { "Cache-Control": "no-store" } },
