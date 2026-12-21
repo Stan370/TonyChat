@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Cloud, GitHub, RefreshCw, Shield, X } from "react-feather";
 import Modal from "../ui/Modal";
 import { useAuth, type OAuthProviderId } from "./AuthProvider";
+import CredentialsAuthForm, { type AuthFormMode } from "./CredentialsAuthForm";
 
 /** Official multicolor Google "G" mark. */
 export function GoogleIcon({ size = 18 }: { size?: number }) {
@@ -37,11 +38,12 @@ export function formatProviderList(providers: OAuthProviderId[]): string {
 }
 
 interface SignInModalProps {
+  initialMode?: AuthFormMode;
   onClose: () => void;
 }
 
-export default function SignInModal({ onClose }: SignInModalProps) {
-  const { loading, configuredProviders, cloudSyncEnabled, signInWithProvider } = useAuth();
+export default function SignInModal({ initialMode = "signin", onClose }: SignInModalProps) {
+  const { loading, credentialsEnabled, configuredProviders, cloudSyncEnabled, signInWithProvider } = useAuth();
   const [busy, setBusy] = useState<OAuthProviderId | null>(null);
 
   const handleSignIn = async (provider: OAuthProviderId) => {
@@ -53,69 +55,87 @@ export default function SignInModal({ onClose }: SignInModalProps) {
     }
   };
 
+  const hasAnyAuth = credentialsEnabled || configuredProviders.length > 0;
   const providerLabel = formatProviderList(configuredProviders);
 
   return (
-    <Modal onClose={onClose} label="Sign in to TonyChat" size="sm">
-      <div className="flex flex-col">
-        <header className="flex items-center justify-between border-b border-line px-5 py-4">
-          <h2 className="text-base font-semibold">Sign in to TonyChat</h2>
+    <Modal onClose={onClose} label="TonyChat Account" size="sm">
+      <div className="flex max-h-[88dvh] flex-col">
+        <header className="flex shrink-0 items-center justify-between border-b border-line px-5 py-4">
+          <h2 className="text-base font-semibold">TonyChat Account</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="btn-icon">
             <X size={16} />
           </button>
         </header>
 
-        <div className="space-y-4 px-5 py-5">
+        <div className="space-y-4 overflow-y-auto px-5 py-5">
           <p className="text-sm text-muted">
-            {cloudSyncEnabled
-              ? `Sign in with ${providerLabel} to save your profile and sync chats, custom agents & favorites across devices. Signing in is always optional.`
-              : `Sign in with ${providerLabel} to save your TonyChat profile and session. Signing in is always optional.`}
+            {credentialsEnabled
+              ? "Sign in or create a TonyChat account to save your profile and sync chats, custom agents & favorites across devices. Signing in is always optional."
+              : cloudSyncEnabled
+                ? `Sign in with ${providerLabel} to save your profile and sync chats, custom agents & favorites across devices. Signing in is always optional.`
+                : `Sign in with ${providerLabel} to save your TonyChat profile and session. Signing in is always optional.`}
           </p>
 
           {loading ? (
             <div className="flex items-center justify-center gap-2 rounded-2xl border border-line bg-canvas py-5 text-xs text-muted">
               <RefreshCw size={14} className="animate-spin text-accent" />
-              Checking available sign-in providers…
+              Checking available sign-in options…
             </div>
-          ) : configuredProviders.length > 0 ? (
-            <div className="space-y-2.5">
-              {configuredProviders.includes("google") && (
-                <button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={() => handleSignIn("google")}
-                  className="btn-secondary w-full py-2.5 text-sm font-medium"
-                >
-                  <GoogleIcon size={17} />
-                  {busy === "google" ? "Redirecting to Google…" : "Continue with Google"}
-                </button>
+          ) : hasAnyAuth ? (
+            <div className="space-y-4">
+              {credentialsEnabled && <CredentialsAuthForm initialMode={initialMode} onSuccess={onClose} />}
+
+              {credentialsEnabled && configuredProviders.length > 0 && (
+                <div className="relative flex items-center py-0.5 text-[11px] text-subtle">
+                  <div className="flex-1 border-t border-line" />
+                  <span className="px-2.5 uppercase tracking-wide">or continue with</span>
+                  <div className="flex-1 border-t border-line" />
+                </div>
               )}
-              {configuredProviders.includes("github") && (
-                <button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={() => handleSignIn("github")}
-                  className="btn-secondary w-full py-2.5 text-sm font-medium"
-                >
-                  <GitHub size={17} />
-                  {busy === "github" ? "Redirecting to GitHub…" : "Continue with GitHub"}
-                </button>
+
+              {configuredProviders.length > 0 && (
+                <div className="space-y-2">
+                  {configuredProviders.includes("google") && (
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() => handleSignIn("google")}
+                      className="btn-secondary w-full py-2.5 text-sm font-medium"
+                    >
+                      <GoogleIcon size={17} />
+                      {busy === "google" ? "Redirecting to Google…" : "Continue with Google"}
+                    </button>
+                  )}
+                  {configuredProviders.includes("github") && (
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() => handleSignIn("github")}
+                      className="btn-secondary w-full py-2.5 text-sm font-medium"
+                    >
+                      <GitHub size={17} />
+                      {busy === "github" ? "Redirecting to GitHub…" : "Continue with GitHub"}
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           ) : (
             <div className="rounded-2xl border border-line bg-canvas p-3.5 text-xs leading-5 text-muted">
               <p className="font-semibold text-fg">Guest mode is active on this deployment</p>
               <p className="mt-1">
-                Account sign-in hasn&apos;t been enabled by the operator yet. You can still use every model and agent locally in your browser with full BYOK
-                support.
+                Account registration hasn&apos;t been enabled by the operator yet. You can still use every model and agent locally in your browser with full
+                BYOK support.
               </p>
               <details className="mt-2 border-t border-line pt-2">
                 <summary className="cursor-pointer font-medium text-accent hover:underline">Self-hoster setup guide</summary>
                 <p className="mt-1.5 text-[11px] leading-4">
-                  Set <code className="rounded bg-elevated px-1 py-0.5 font-mono">AUTH_SECRET</code>,{" "}
-                  <code className="rounded bg-elevated px-1 py-0.5 font-mono">AUTH_GOOGLE_ID</code> &amp;{" "}
-                  <code className="rounded bg-elevated px-1 py-0.5 font-mono">AUTH_GOOGLE_SECRET</code> (and optional{" "}
-                  <code className="rounded bg-elevated px-1 py-0.5 font-mono">DATABASE_URL</code>), then restart or redeploy.
+                  Set <code className="rounded bg-elevated px-1 py-0.5 font-mono">AUTH_SECRET</code> and{" "}
+                  <code className="rounded bg-elevated px-1 py-0.5 font-mono">DATABASE_URL</code> (then run{" "}
+                  <code className="rounded bg-elevated px-1 py-0.5 font-mono">npm run db:migrate</code>) for native TonyChat accounts &amp; cloud sync, plus
+                  optional <code className="rounded bg-elevated px-1 py-0.5 font-mono">AUTH_GOOGLE_ID</code> /{" "}
+                  <code className="rounded bg-elevated px-1 py-0.5 font-mono">AUTH_GOOGLE_SECRET</code>.
                 </p>
               </details>
             </div>
@@ -140,7 +160,7 @@ export default function SignInModal({ onClose }: SignInModalProps) {
           </div>
         </div>
 
-        <footer className="flex justify-end border-t border-line px-5 py-3">
+        <footer className="flex shrink-0 justify-end border-t border-line px-5 py-3">
           <button type="button" onClick={onClose} className="btn-ghost text-xs">
             Continue as guest
           </button>

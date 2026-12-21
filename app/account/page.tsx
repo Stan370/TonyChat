@@ -3,8 +3,9 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AlertTriangle, CheckCircle, ChevronRight, Cloud, GitHub, LogOut, RefreshCw, Shield, Trash2, User } from "react-feather";
+import { AlertTriangle, CheckCircle, ChevronRight, Cloud, GitHub, Lock, LogOut, RefreshCw, Shield, Trash2, User } from "react-feather";
 import { useAuth, type OAuthProviderId } from "../components/auth/AuthProvider";
+import CredentialsAuthForm from "../components/auth/CredentialsAuthForm";
 import { formatProviderList, GoogleIcon } from "../components/auth/SignInModal";
 import ModelSelect from "../components/ModelSelect";
 import { saveModel, useAgents, useConversations, useFavorites, useModelCatalog } from "@/lib/agentStore";
@@ -32,6 +33,7 @@ const AUTH_ERRORS: Record<string, string> = {
 function AccountContent() {
   const params = useSearchParams();
   const authError = params.get("error");
+  const initialMode = params.get("mode") === "register" ? "register" : "signin";
 
   const {
     loading,
@@ -39,7 +41,9 @@ function AccountContent() {
     user,
     profile,
     linkedProviders,
+    hasPassword,
     configuredProviders,
+    credentialsEnabled,
     cloudSyncEnabled,
     syncStatus,
     lastSyncedAt,
@@ -47,6 +51,7 @@ function AccountContent() {
     signOutAccount,
     syncNow,
     updateProfile,
+    updatePassword,
     deleteAccount,
     refresh,
   } = useAuth();
@@ -66,6 +71,11 @@ function AccountContent() {
   const [preferredModel, setPreferredModel] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [savingPw, setSavingPw] = useState(false);
+  const [pwMsg, setPwMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [oauthBusy, setOauthBusy] = useState<OAuthProviderId | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -95,6 +105,36 @@ function AccountContent() {
       setSaveMsg({ kind: "ok", text: "Profile updated." });
     } else {
       setSaveMsg({ kind: "error", text: res.message || "Could not update profile." });
+    }
+  };
+
+  const handleSavePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwMsg(null);
+    if (newPassword.length < 8) {
+      setPwMsg({ kind: "error", text: "New password must be at least 8 characters." });
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPwMsg({ kind: "error", text: "New passwords do not match." });
+      return;
+    }
+    setSavingPw(true);
+    const res = await updatePassword({
+      ...(hasPassword ? { currentPassword } : {}),
+      newPassword,
+    });
+    setSavingPw(false);
+    if (res.ok) {
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmNewPassword("");
+      setPwMsg({
+        kind: "ok",
+        text: res.mode === "set" ? "Password set! You can now sign in with your email and password." : "Password updated.",
+      });
+    } else {
+      setPwMsg({ kind: "error", text: res.message || "Could not update password." });
     }
   };
 
@@ -141,38 +181,54 @@ function AccountContent() {
                 <User size={22} />
               </div>
               <div>
-                <h2 className="text-lg font-semibold">Sign in to TonyChat</h2>
+                <h2 className="text-lg font-semibold">TonyChat Account</h2>
                 <p className="text-sm text-muted">
-                  {cloudSyncEnabled
-                    ? `Sign in with ${formatProviderList(configuredProviders)} to keep your profile, chats, custom agents & favorites in sync across devices.`
-                    : `Sign in with ${formatProviderList(configuredProviders)} to save your TonyChat profile and session. Signing in is always optional.`}
+                  {credentialsEnabled
+                    ? "Sign in or create a TonyChat account to sync your profile, chats, custom agents & favorites across devices."
+                    : cloudSyncEnabled
+                      ? `Sign in with ${formatProviderList(configuredProviders)} to keep your profile, chats, custom agents & favorites in sync across devices.`
+                      : `Sign in with ${formatProviderList(configuredProviders)} to save your TonyChat profile and session. Signing in is always optional.`}
                 </p>
               </div>
             </div>
 
-            {configuredProviders.length > 0 ? (
-              <div className={`mt-5 grid gap-2.5 ${configuredProviders.length > 1 ? "sm:grid-cols-2" : "max-w-sm"}`}>
-                {configuredProviders.includes("google") && (
-                  <button
-                    type="button"
-                    disabled={oauthBusy !== null}
-                    onClick={() => handleOAuth("google")}
-                    className="btn-secondary w-full py-2.5 text-sm font-medium"
-                  >
-                    <GoogleIcon size={17} />
-                    {oauthBusy === "google" ? "Redirecting to Google…" : "Continue with Google"}
-                  </button>
+            {credentialsEnabled || configuredProviders.length > 0 ? (
+              <div className="mt-5 max-w-md space-y-5">
+                {credentialsEnabled && <CredentialsAuthForm initialMode={initialMode} />}
+
+                {credentialsEnabled && configuredProviders.length > 0 && (
+                  <div className="relative flex items-center text-[11px] text-subtle">
+                    <div className="flex-1 border-t border-line" />
+                    <span className="px-3 uppercase tracking-wide">or continue with</span>
+                    <div className="flex-1 border-t border-line" />
+                  </div>
                 )}
-                {configuredProviders.includes("github") && (
-                  <button
-                    type="button"
-                    disabled={oauthBusy !== null}
-                    onClick={() => handleOAuth("github")}
-                    className="btn-secondary w-full py-2.5 text-sm font-medium"
-                  >
-                    <GitHub size={17} />
-                    {oauthBusy === "github" ? "Redirecting to GitHub…" : "Continue with GitHub"}
-                  </button>
+
+                {configuredProviders.length > 0 && (
+                  <div className={`grid gap-2.5 ${configuredProviders.length > 1 ? "sm:grid-cols-2" : ""}`}>
+                    {configuredProviders.includes("google") && (
+                      <button
+                        type="button"
+                        disabled={oauthBusy !== null}
+                        onClick={() => handleOAuth("google")}
+                        className="btn-secondary w-full py-2.5 text-sm font-medium"
+                      >
+                        <GoogleIcon size={17} />
+                        {oauthBusy === "google" ? "Redirecting to Google…" : "Continue with Google"}
+                      </button>
+                    )}
+                    {configuredProviders.includes("github") && (
+                      <button
+                        type="button"
+                        disabled={oauthBusy !== null}
+                        onClick={() => handleOAuth("github")}
+                        className="btn-secondary w-full py-2.5 text-sm font-medium"
+                      >
+                        <GitHub size={17} />
+                        {oauthBusy === "github" ? "Redirecting to GitHub…" : "Continue with GitHub"}
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             ) : (
@@ -187,9 +243,9 @@ function AccountContent() {
                     <ChevronRight size={12} /> Self-hosting admin setup
                   </summary>
                   <p className="mt-1.5 rounded-xl bg-surface p-2.5 text-[11px] leading-5">
-                    Set <code className="font-mono">AUTH_SECRET</code>, <code className="font-mono">AUTH_GOOGLE_ID</code>, and{" "}
-                    <code className="font-mono">AUTH_GOOGLE_SECRET</code> (plus <code className="font-mono">DATABASE_URL</code> +{" "}
-                    <code className="font-mono">npm run db:push</code> for cloud sync) in your server environment.
+                    Set <code className="font-mono">AUTH_SECRET</code> and <code className="font-mono">DATABASE_URL</code> (then run{" "}
+                    <code className="font-mono">npm run db:migrate</code>) for native email/password accounts &amp; cloud sync, plus optional{" "}
+                    <code className="font-mono">AUTH_GOOGLE_ID</code> / <code className="font-mono">AUTH_GOOGLE_SECRET</code>.
                   </p>
                 </details>
               </div>
@@ -240,6 +296,11 @@ function AccountContent() {
                   <h2 className="truncate text-xl font-semibold">{user?.name || "TonyChat User"}</h2>
                   {user?.email && <p className="truncate text-sm text-muted">{user.email}</p>}
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                    {hasPassword && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-elevated px-2 py-0.5 font-medium text-fg">
+                        <Lock size={10} /> TonyChat password
+                      </span>
+                    )}
                     {linkedProviders.map(p => (
                       <span key={p} className="inline-flex items-center gap-1 rounded-md bg-elevated px-2 py-0.5 font-medium capitalize text-fg">
                         {p === "google" ? <GoogleIcon size={11} /> : p === "github" ? <GitHub size={11} /> : null}
@@ -300,6 +361,77 @@ function AccountContent() {
                 </form>
               )}
             </section>
+
+            {/* Password & account security */}
+            {cloudSyncEnabled && (
+              <section className="card p-6">
+                <h2 className="flex items-center gap-2 text-base font-semibold">
+                  <Lock size={16} className="text-accent" /> {hasPassword ? "Change password" : "Set a TonyChat password"}
+                </h2>
+                <p className="mt-1 text-xs text-muted">
+                  {hasPassword
+                    ? "Update your TonyChat sign-in password. Passwords are stored as salted scrypt hashes."
+                    : "Optionally add a password so you can sign in directly with your email in addition to OAuth."}
+                </p>
+                <form onSubmit={handleSavePassword} className="mt-4 space-y-3">
+                  {hasPassword && (
+                    <label className="block max-w-sm">
+                      <span className="mb-1 block text-xs font-medium">Current password</span>
+                      <input
+                        type="password"
+                        required
+                        autoComplete="current-password"
+                        value={currentPassword}
+                        onChange={e => setCurrentPassword(e.target.value)}
+                        className="input text-sm"
+                      />
+                    </label>
+                  )}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block">
+                      <span className="mb-1 block text-xs font-medium">New password</span>
+                      <input
+                        type="password"
+                        required
+                        minLength={8}
+                        maxLength={128}
+                        autoComplete="new-password"
+                        value={newPassword}
+                        onChange={e => setNewPassword(e.target.value)}
+                        placeholder="At least 8 characters"
+                        className="input text-sm"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="mb-1 block text-xs font-medium">Confirm new password</span>
+                      <input
+                        type="password"
+                        required
+                        minLength={8}
+                        maxLength={128}
+                        autoComplete="new-password"
+                        value={confirmNewPassword}
+                        onChange={e => setConfirmNewPassword(e.target.value)}
+                        placeholder="Re-enter new password"
+                        className="input text-sm"
+                      />
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    {pwMsg ? (
+                      <span className={`text-xs ${pwMsg.kind === "error" ? "text-red-600 dark:text-red-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+                        {pwMsg.text}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-subtle">Minimum 8 characters.</span>
+                    )}
+                    <button type="submit" disabled={savingPw} className="btn-secondary text-xs">
+                      {savingPw ? "Saving…" : hasPassword ? "Update password" : "Set password"}
+                    </button>
+                  </div>
+                </form>
+              </section>
+            )}
 
             {/* Cloud Sync Status */}
             <section className="card p-6">

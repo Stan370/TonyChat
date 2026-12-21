@@ -40,7 +40,7 @@ function applyTheme(theme: Theme) {
 }
 
 export default function SettingsPage() {
-  const { authenticated, user, configuredProviders, cloudSyncEnabled, syncStatus, openSignInModal } = useAuth();
+  const { authenticated, user, credentialsEnabled, configuredProviders, cloudSyncEnabled, syncStatus, openSignInModal } = useAuth();
   const keys = useProviderKeys();
   const storageMode = useKeyStorageMode();
   const conversations = useConversations();
@@ -124,9 +124,11 @@ export default function SettingsPage() {
                 <>
                   <p className="font-semibold">Guest mode (local browser only)</p>
                   <p className="text-xs text-muted">
-                    {cloudSyncEnabled
-                      ? `Sign in with ${formatProviderList(configuredProviders)} to sync chats & custom agents across devices (keys stay local).`
-                      : `Sign in with ${formatProviderList(configuredProviders)} to save your TonyChat profile & session (keys stay local).`}
+                    {credentialsEnabled
+                      ? "Create a TonyChat account or sign in to sync chats & custom agents across devices (keys stay local)."
+                      : cloudSyncEnabled
+                        ? `Sign in with ${formatProviderList(configuredProviders)} to sync chats & custom agents across devices (keys stay local).`
+                        : `Sign in with ${formatProviderList(configuredProviders)} to save your TonyChat profile & session (keys stay local).`}
                   </p>
                 </>
               )}
@@ -137,11 +139,20 @@ export default function SettingsPage() {
               Manage account
             </Link>
           ) : (
-            <button type="button" onClick={openSignInModal} className="btn-primary text-xs">
-              {configuredProviders.length === 1
-                ? `Sign in with ${configuredProviders[0] === "google" ? "Google" : "GitHub"}`
-                : "Sign in"}
-            </button>
+            <div className="flex items-center gap-2">
+              {credentialsEnabled && (
+                <button type="button" onClick={() => openSignInModal("register")} className="btn-secondary text-xs">
+                  Create account
+                </button>
+              )}
+              <button type="button" onClick={() => openSignInModal("signin")} className="btn-primary text-xs">
+                {credentialsEnabled
+                  ? "Sign in"
+                  : configuredProviders.length === 1
+                    ? `Sign in with ${configuredProviders[0] === "google" ? "Google" : "GitHub"}`
+                    : "Sign in"}
+              </button>
+            </div>
           )}
         </section>
 
