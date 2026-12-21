@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, CheckCircle, ExternalLink, Eye, EyeOff, Shield, Trash2 } from "react-feather";
+import { AlertTriangle, CheckCircle, ExternalLink, Eye, EyeOff, LogIn, Shield, Trash2 } from "react-feather";
 import { PricingBadge } from "../ModelSelect";
 import { isProviderEntryConfigured, setProviderKey, type ProviderKeyEntry } from "@/lib/agentStore";
 import { verifyKeyDirect } from "@/lib/browserDirect";
+import { OPENROUTER_KEYS_MANAGE_URL, startOpenRouterOAuth } from "@/lib/openrouterOAuth";
 import { PROVIDERS, type ModelProvider } from "@/lib/providers";
 import type { ModelProviderConfig } from "@/lib/types";
 
@@ -20,7 +21,7 @@ function mask(key: string) {
   return key.length <= 8 ? "••••" : `${key.slice(0, 4)}…${key.slice(-4)}`;
 }
 
-/** One provider: pricing notes, direct/proxy toggle, custom URL / model IDs, and key verification. */
+/** One provider: OAuth PKCE (OpenRouter), guided setup (Gemini), direct/proxy toggle, custom URL & verification. */
 export default function ProviderKeyCard({ provider, entry, serverReady, highlighted }: ProviderKeyCardProps) {
   const info = PROVIDERS[provider];
   const regions = info.regions ? Object.entries(info.regions) : [];
@@ -32,7 +33,18 @@ export default function ProviderKeyCard({ provider, entry, serverReady, highligh
   const [show, setShow] = useState(false);
   const [region, setRegion] = useState(entry?.region ?? regions[0]?.[0] ?? "");
   const [direct, setDirect] = useState<boolean>(entry?.direct ?? Boolean(info.browserDirect));
+  const [oauthBusy, setOauthBusy] = useState(false);
   const [status, setStatus] = useState<{ kind: "idle" | "checking" | "ok" | "error"; message?: string }>({ kind: "idle" });
+
+  const handleOpenRouterOAuth = async () => {
+    setOauthBusy(true);
+    try {
+      await startOpenRouterOAuth({ returnTo: "/settings#openrouter" });
+    } catch (err) {
+      setOauthBusy(false);
+      setStatus({ kind: "error", message: err instanceof Error ? err.message : "Could not start OpenRouter OAuth." });
+    }
+  };
 
   const save = async () => {
     const key = value.trim() || entry?.key?.trim() || "";
@@ -76,6 +88,7 @@ export default function ProviderKeyCard({ provider, entry, serverReady, highligh
 
     setProviderKey(provider, {
       key: key || undefined,
+      authMethod: value.trim() ? "api-key" : entry?.authMethod ?? "api-key",
       baseURL: url,
       region: region || undefined,
       direct: usedDirect,
@@ -95,9 +108,17 @@ export default function ProviderKeyCard({ provider, entry, serverReady, highligh
         <span className="h-2.5 w-2.5 rounded-full" style={{ background: info.color }} />
         <h3 className="font-semibold">{info.label}</h3>
         <PricingBadge pricing={info.pricing} />
-        <span className="ml-auto flex items-center gap-2 text-xs">
+        {provider === "openrouter" && (
+          <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent">
+            OAuth PKCE
+          </span>
+        )}
+        <span className="ml-auto flex flex-wrap items-center gap-2 text-xs">
           {configured ? (
             <>
+              {entry?.authMethod === "oauth" && (
+                <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[11px] font-medium text-accent">OAuth · Revocable</span>
+              )}
               {(entry?.direct ?? info.browserDirect) && (
                 <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                   <Shield size={11} /> Direct
@@ -118,10 +139,44 @@ export default function ProviderKeyCard({ provider, entry, serverReady, highligh
       </div>
 
       <p className="mt-2 text-sm text-muted">{info.freeNote}</p>
+      {info.pricing === "paid" && provider !== "custom" && (
+        <p className="mt-1 text-xs text-subtle">
+          Recommended: create a dedicated, budget-capped key for TonyChat instead of reusing your main account key.
+        </p>
+      )}
       {info.privacyNote && (
         <p className="mt-1.5 inline-flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300">
           <AlertTriangle size={13} className="mt-0.5 shrink-0" /> {info.privacyNote}
         </p>
+      )}
+
+      {/* OpenRouter 1-click OAuth PKCE primary action */}
+      {provider === "openrouter" && (
+        <div className="mt-3.5 flex flex-wrap items-center gap-2 rounded-xl border border-accent/25 bg-accent-soft/30 px-3.5 py-2.5">
+          <div className="min-w-0 flex-1 text-xs">
+            <span className="font-semibold text-fg">
+              {entry?.authMethod === "oauth" ? "Connected via OpenRouter OAuth PKCE" : "1-click OAuth PKCE (no manual copy-paste)"}
+            </span>
+            <span className="block text-muted">
+              Sign in with Google/GitHub on OpenRouter, set a hard spending cap ($0 works for free models), and revoke anytime.
+            </span>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button type="button" onClick={handleOpenRouterOAuth} disabled={oauthBusy} className="btn-primary px-3 py-1.5 text-xs">
+              <LogIn size={13} /> {oauthBusy ? "Redirecting…" : entry?.authMethod === "oauth" ? "Re-authorize" : "Continue with OpenRouter"}
+            </button>
+            {entry?.authMethod === "oauth" && (
+              <a
+                href={OPENROUTER_KEYS_MANAGE_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="btn-secondary px-2.5 py-1.5 text-xs"
+              >
+                Manage / Revoke <ExternalLink size={12} />
+              </a>
+            )}
+          </div>
+        </div>
       )}
 
       <div className="mt-4 space-y-2.5">
@@ -149,7 +204,9 @@ export default function ProviderKeyCard({ provider, entry, serverReady, highligh
                   ? `Replace key (${mask(entry.key)})`
                   : info.allowEmptyKey
                     ? "API key (optional for local servers)"
-                    : `Paste your ${info.label} API key`
+                    : provider === "openrouter"
+                      ? "Or paste an OpenRouter API key manually"
+                      : `Paste your ${info.label} API key`
               }
               aria-label={`${info.label} API key`}
               autoComplete="off"
@@ -211,7 +268,8 @@ export default function ProviderKeyCard({ provider, entry, serverReady, highligh
           <div className="flex flex-wrap items-center gap-3">
             {info.keyUrl && (
               <a href={info.keyUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-accent hover:underline">
-                {info.pricing === "paid" ? "Get an API key" : "Get a free key"} <ExternalLink size={12} />
+                {provider === "gemini" ? "Open Google AI Studio (30s free key)" : info.pricing === "paid" ? "Get an API key" : "Get a free key"}{" "}
+                <ExternalLink size={12} />
               </a>
             )}
             {info.browserDirect && (

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Download, Lock, Monitor, Moon, Shield, Sun, Upload } from "react-feather";
 import ProviderKeyCard from "../components/settings/ProviderKeyCard";
+import TrustModal from "../components/settings/TrustModal";
 import {
   deleteAllConversations,
   exportBackupData,
@@ -43,6 +44,7 @@ export default function SettingsPage() {
   const { serverAvailability, availability } = useModelCatalog();
   const [theme, setTheme] = useState<Theme>("system");
   const [hash, setHash] = useState("");
+  const [showTrust, setShowTrust] = useState(false);
   const [backupMessage, setBackupMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
 
@@ -94,10 +96,14 @@ export default function SettingsPage() {
 
         <section className="mt-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold">Model providers (BYOK)</h2>
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-              <Shield size={12} /> Zero-Trust Direct Mode supported
-            </span>
+            <h2 className="text-lg font-semibold">Model providers (OAuth &amp; BYOK)</h2>
+            <button
+              type="button"
+              onClick={() => setShowTrust(true)}
+              className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-500/20 dark:text-emerald-300"
+            >
+              <Shield size={12} /> Verify Zero-Trust &amp; Build Source →
+            </button>
           </div>
           <p className="mt-1 text-sm text-muted">
             Bring your own key — including free tiers from Google Gemini, OpenRouter, Groq &amp; Mistral (no credit card). With{" "}
@@ -265,6 +271,7 @@ export default function SettingsPage() {
           )}
         </section>
       </div>
+      {showTrust && <TrustModal onClose={() => setShowTrust(false)} />}
     </div>
   );
 }

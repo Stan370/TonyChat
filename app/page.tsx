@@ -1,21 +1,23 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, GitHub, Key, Shield } from "react-feather";
+import { ArrowRight, GitCommit, GitHub, Key, LogIn, Shield } from "react-feather";
 import JsonLd from "./components/JsonLd";
 import ModelSelect from "./components/ModelSelect";
 import AgentCard from "./components/agents/AgentCard";
 import AgentPicker from "./components/agents/AgentPicker";
 import Composer, { ComposerHandle } from "./components/chat/Composer";
 import QuickKeyModal from "./components/settings/QuickKeyModal";
+import TrustModal, { getShortCommitSha } from "./components/settings/TrustModal";
 import UseCaseGallery from "./components/usecases/UseCaseGallery";
 import { BUILTIN_AGENTS, getBuiltinAgent } from "@/lib/agents";
-import { useAgents, useModelCatalog } from "@/lib/agentStore";
+import { getSavedModel, useAgents, useModelCatalog } from "@/lib/agentStore";
+import { startOpenRouterOAuth, takePendingOAuthDraft } from "@/lib/openrouterOAuth";
 import { startChat } from "@/lib/startChat";
-import { Agent, Attachment, MODEL_PROVIDERS } from "@/lib/types";
+import { Agent, Attachment, MODEL_PROVIDERS, type ModelProvider } from "@/lib/types";
 
 const QUICK_ACTIONS = [
   { emoji: "🎮", label: "Build a game", agentId: "game-builder", text: "Build a browser game where " },
@@ -36,20 +38,50 @@ export default function Home() {
   const [model, setModel] = useState("");
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const [showKeyModal, setShowKeyModal] = useState(false);
+  const [keyModalProvider, setKeyModalProvider] = useState<ModelProvider | null>(null);
   const [pendingSubmit, setPendingSubmit] = useState(false);
+  const [oauthBusy, setOauthBusy] = useState(false);
+  const [showTrust, setShowTrust] = useState(false);
   const composerRef = useRef<ComposerHandle>(null);
+
+  // Restore any composer draft preserved across an OpenRouter OAuth PKCE redirect.
+  useEffect(() => {
+    const draft = takePendingOAuthDraft();
+    if (!draft) return;
+    if (draft.agentId) {
+      const matched = getBuiltinAgent(draft.agentId);
+      if (matched) setAgent(matched);
+    }
+    if (draft.prompt) setInput(draft.prompt);
+    const saved = getSavedModel();
+    if (saved) setModel(saved);
+    composerRef.current?.focus();
+  }, []);
 
   const noProviders = availability !== null && !MODEL_PROVIDERS.some(p => availability[p]);
   const featuredAgents = agents.filter(a => a.featured).slice(0, 6);
+  const shortSha = getShortCommitSha();
 
   const submit = () => {
     if (noProviders) {
       setPendingSubmit(true);
-      setShowKeyModal(true);
+      setKeyModalProvider("openrouter");
       return;
     }
     startChat(router.push, { agentId: agent.id, prompt: input, attachments, model: model || undefined });
+  };
+
+  const handleOpenRouterOAuth = async () => {
+    setOauthBusy(true);
+    try {
+      await startOpenRouterOAuth({
+        returnTo: "/",
+        draft: { agentId: agent.id, prompt: input },
+      });
+    } catch {
+      setOauthBusy(false);
+      setKeyModalProvider("openrouter");
+    }
   };
 
   const quickAction = (action: (typeof QUICK_ACTIONS)[number]) => {
@@ -75,13 +107,13 @@ export default function Home() {
             className="mx-auto mb-6 flex w-fit items-center gap-2 rounded-full border border-line bg-surface/80 px-3 py-1 text-xs text-muted shadow-card backdrop-blur transition-colors hover:text-fg"
           >
             <span className="rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-accent-fg">NEW</span>
-            Build &amp; play games right in chat · Zero-Trust BYOK
+            Build &amp; play games right in chat · OAuth &amp; Zero-Trust BYOK
             <ArrowRight size={12} />
           </Link>
           <h1 className="text-center text-4xl font-semibold tracking-tight sm:text-5xl">What can I do for you?</h1>
           <p className="mx-auto mt-3 max-w-xl text-center text-muted">
-            Bring your own key (free tiers supported). Run Claude 5.5, GPT-6, Gemini 4, DeepSeek, Groq, OpenRouter, or local Ollama with live interactive
-            previews and zero database.
+            Bring your own key or sign in with OpenRouter OAuth (free models supported). Run Claude 5.5, GPT-6, Gemini 4, DeepSeek, Groq, or local Ollama
+            with live interactive previews and zero database.
           </p>
 
           <div className="mt-8">
@@ -114,19 +146,44 @@ export default function Home() {
           </div>
 
           {noProviders && (
-            <div className="mx-auto mt-6 flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 px-4 py-3 text-xs text-fg">
-              <div className="flex items-start gap-2.5">
-                <Shield size={16} className="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <div>
-                  <p className="font-semibold">Bring your own key — start free in 30 seconds</p>
-                  <p className="mt-0.5 text-muted">
-                    Google Gemini, OpenRouter &amp; Groq offer free API keys (no credit card). Keys stay in your browser and call providers directly.
-                  </p>
+            <div className="mx-auto mt-6 max-w-2xl rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-xs text-fg">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-2.5">
+                  <Shield size={16} className="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <div>
+                    <p className="font-semibold">Start free in 1 click — no credit card, no master key needed</p>
+                    <p className="mt-0.5 text-muted">
+                      Use <b>OpenRouter OAuth</b> (set a $0 spending cap &amp; revoke anytime) or paste a free <b>Google Gemini</b> AI Studio key.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleOpenRouterOAuth}
+                    disabled={oauthBusy}
+                    className="btn-primary px-3 py-1.5 text-xs"
+                  >
+                    <LogIn size={13} /> {oauthBusy ? "Redirecting…" : "Continue with OpenRouter"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setKeyModalProvider("gemini")}
+                    className="btn-secondary px-3 py-1.5 text-xs"
+                  >
+                    <Key size={13} /> Gemini free key
+                  </button>
                 </div>
               </div>
-              <button type="button" onClick={() => setShowKeyModal(true)} className="btn-primary shrink-0 px-3 py-1.5 text-xs">
-                <Key size={13} /> Connect free key
-              </button>
+              <div className="mt-2.5 flex items-center justify-end border-t border-emerald-500/15 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowTrust(true)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 hover:underline dark:text-emerald-300"
+                >
+                  <Shield size={11} /> Worried about API key safety? Verify in DevTools or self-host →
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -166,8 +223,18 @@ export default function Home() {
 
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-6 text-xs text-subtle sm:flex-row sm:px-6">
-          <span>© {new Date().getFullYear()} TonyChat · Open source under the MIT license · Zero-Trust BYOK</span>
-          <nav className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <span>© {new Date().getFullYear()} TonyChat · MIT License</span>
+            {shortSha && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-elevated px-1.5 py-0.5 font-mono text-[11px]">
+                <GitCommit size={11} /> {shortSha}
+              </span>
+            )}
+          </div>
+          <nav className="flex flex-wrap items-center gap-4">
+            <button type="button" onClick={() => setShowTrust(true)} className="inline-flex items-center gap-1 text-emerald-700 hover:underline dark:text-emerald-300">
+              <Shield size={12} /> Verify privacy
+            </button>
             <Link href="/store" className="hover:text-fg">
               Agents
             </Link>
@@ -184,14 +251,16 @@ export default function Home() {
         </div>
       </footer>
 
-      {showKeyModal && (
+      {keyModalProvider && (
         <QuickKeyModal
-          initialProvider="gemini"
+          initialProvider={keyModalProvider}
+          returnTo="/"
+          pendingDraft={{ agentId: agent.id, prompt: input }}
           onClose={() => {
-            setShowKeyModal(false);
+            setKeyModalProvider(null);
             setPendingSubmit(false);
           }}
-          onConnected={(provider, discovered) => {
+          onConnected={(_provider, discovered) => {
             const first = discovered?.[0]?.model;
             const chosen = model || first || "";
             if (chosen) setModel(chosen);
@@ -202,6 +271,8 @@ export default function Home() {
           }}
         />
       )}
+
+      {showTrust && <TrustModal onClose={() => setShowTrust(false)} />}
     </div>
   );
 }

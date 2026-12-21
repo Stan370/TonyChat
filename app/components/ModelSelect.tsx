@@ -2,11 +2,12 @@
 
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, ChevronDown, ChevronRight, Key, Lock, Plus, Search, Shield } from "react-feather";
+import { Check, ChevronDown, ChevronRight, Key, Lock, LogIn, Plus, Search, Shield } from "react-feather";
 import PortalPopover from "./ui/PortalPopover";
 import QuickKeyModal from "./settings/QuickKeyModal";
-import { shouldUseDirectMode } from "@/lib/agentStore";
+import { getProviderKeys, shouldUseDirectMode } from "@/lib/agentStore";
 import { findModel, modelRef } from "@/lib/modelConfig";
+import { startOpenRouterOAuth } from "@/lib/openrouterOAuth";
 import { MODEL_PROVIDERS, PROVIDERS, PROVIDER_COLORS, type ModelProvider } from "@/lib/providers";
 import type { ModelProviderConfig, ProviderAvailability } from "@/lib/types";
 
@@ -198,9 +199,31 @@ export default function ModelSelect({
 
         {/* Helpful clarity banner when viewing Free tier with no free key configured yet */}
         {filter === "free" && readyFreeCount === 0 && (
-          <div className="border-b border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-[11px] leading-4 text-emerald-800 dark:text-emerald-200">
-            <b>Bring your own free key (no credit card):</b> Google Gemini, OpenRouter, Groq &amp; Mistral all have free API tiers. Pick any provider below to
-            connect in ~30s without leaving this page.
+          <div className="space-y-2 border-b border-emerald-500/20 bg-emerald-500/5 px-3 py-2.5 text-[11px] leading-4 text-emerald-800 dark:text-emerald-200">
+            <p>
+              <b>Start free (no credit card):</b> Sign in with <b>OpenRouter OAuth</b> (1 click, set a $0 cap, revoke anytime) or paste a free Google Gemini /
+              Groq key below.
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  const target = typeof window !== "undefined" ? `${window.location.pathname}${window.location.search}` : "/";
+                  startOpenRouterOAuth({ returnTo: target });
+                }}
+                className="inline-flex items-center gap-1 rounded-lg bg-accent px-2.5 py-1 text-[11px] font-semibold text-accent-fg hover:bg-accent/90"
+              >
+                <LogIn size={11} /> Continue with OpenRouter (OAuth)
+              </button>
+              <button
+                type="button"
+                onClick={() => openQuickConnect("gemini")}
+                className="inline-flex items-center gap-1 rounded-lg border border-emerald-600/30 bg-surface px-2 py-1 text-[11px] font-semibold text-fg hover:bg-elevated"
+              >
+                <Key size={11} /> Gemini free key
+              </button>
+            </div>
           </div>
         )}
 
@@ -223,6 +246,7 @@ export default function ModelSelect({
 
           {groups.map(({ provider, info, available, items }, index) => {
             const direct = available && shouldUseDirectMode(provider);
+            const isOAuth = available && getProviderKeys()[provider]?.authMethod === "oauth";
             // Auto-expand unconfigured providers when user is searching or browsing Free tier
             const isExpanded = Boolean(expandedLocked[provider] || query.trim().length > 0 || (filter === "free" && index < 2));
 
@@ -233,12 +257,12 @@ export default function ModelSelect({
                     <span className="h-2 w-2 rounded-full" style={{ background: info.color }} />
                     <span>{info.label}</span>
                     <PricingBadge pricing={info.pricing} compact />
-                    {direct && (
+                    {(isOAuth || direct) && (
                       <span
-                        title="Zero-Trust Direct Mode: key stays in your browser"
-                        className="ml-auto inline-flex items-center gap-0.5 text-[10px] font-medium normal-case text-emerald-600 dark:text-emerald-400"
+                        title={isOAuth ? "Connected via scoped OpenRouter OAuth PKCE in Direct Mode" : "Zero-Trust Direct Mode: key stays in your browser"}
+                        className="ml-auto inline-flex items-center gap-1 text-[10px] font-medium normal-case text-emerald-600 dark:text-emerald-400"
                       >
-                        <Shield size={10} /> Direct
+                        <Shield size={10} /> {isOAuth ? "OAuth · Direct" : "Direct"}
                       </span>
                     )}
                   </div>

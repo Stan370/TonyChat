@@ -15,7 +15,8 @@ Chat with **Claude 5.5**, **GPT-6**, **Gemini 4**, **DeepSeek**, **xAI Grok**, *
 
 ## Why TonyChat?
 
-- **Zero-Trust BYOK (Browser-Direct Mode).** For CORS-enabled providers (Google Gemini, OpenRouter, Anthropic, Groq, Mistral, local Ollama, and Custom endpoints), your browser talks **directly** to the model provider — your API keys **never leave your browser** and never touch TonyChat's server.
+- **1-Click OpenRouter OAuth PKCE (No Master Key).** Sign in on `openrouter.ai` (Google/GitHub supported), set a hard spending limit (even `$0` for 20+ `:free` models), and revoke access anytime in one click — zero client secrets, zero database.
+- **Zero-Trust BYOK & Verifiable Privacy.** For CORS-enabled providers (OpenRouter, Google Gemini, Anthropic, Groq, Mistral, local Ollama, and Custom endpoints), your browser talks **directly** to the provider — verify it in 3 seconds via `F12 → Network`, inspect the live deployed Git Commit SHA, or self-host via Docker so keys never even enter browser JavaScript.
 - **Start completely free (no credit card).** Paste a free API key from **Google AI Studio** (Gemini 4 Hydrogen / 3.8 Flash / Gemma 4), **OpenRouter** (20+ `:free` models), **Groq**, **Mistral**, **Zhipu GLM**, or connect your **local Ollama** instance directly from the browser.
 - **Instant Live Artifacts.** Whenever an agent outputs a complete HTML page, browser game, or SVG, TonyChat streams it into a sandboxed side panel (`sandbox="allow-scripts"` without same-origin access) with live preview, code view, version switching, reload, and one-click download.
 - **Playable Use Case Gallery (No Key Required).** 23 ready-made prompts including 8 hand-built interactive games & mini web apps you can play immediately without an API key, then remix with one click.

@@ -502,13 +502,13 @@ function ChatApp() {
 
         {noProviders && (
           <div className="flex flex-wrap items-center justify-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
-            <span>No provider is connected yet (free tiers available, no credit card).</span>
+            <span>No provider is connected yet (1-click OpenRouter OAuth or free Gemini key).</span>
             <button
               type="button"
-              onClick={() => setQuickKeyProvider("gemini")}
+              onClick={() => setQuickKeyProvider("openrouter")}
               className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1 font-semibold text-white hover:bg-amber-700"
             >
-              <Key size={12} /> Connect free key
+              <Key size={12} /> Connect free provider
             </button>
           </div>
         )}
