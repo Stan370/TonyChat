@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Cloud, Download, Lock, Monitor, Moon, Shield, Sun, Upload, User } from "react-feather";
 import { useAuth } from "../components/auth/AuthProvider";
+import { formatProviderList } from "../components/auth/SignInModal";
 import ProviderKeyCard from "../components/settings/ProviderKeyCard";
 import TrustModal from "../components/settings/TrustModal";
 import {
@@ -39,7 +40,7 @@ function applyTheme(theme: Theme) {
 }
 
 export default function SettingsPage() {
-  const { authenticated, user, cloudSyncEnabled, syncStatus, openSignInModal } = useAuth();
+  const { authenticated, user, configuredProviders, cloudSyncEnabled, syncStatus, openSignInModal } = useAuth();
   const keys = useProviderKeys();
   const storageMode = useKeyStorageMode();
   const conversations = useConversations();
@@ -116,13 +117,17 @@ export default function SettingsPage() {
                       ? syncStatus === "synced"
                         ? "Chats & custom agents synced to cloud · API keys local only"
                         : "Cloud sync active · API keys local only"
-                      : "Signed in · Set DATABASE_URL to enable cloud sync"}
+                      : "Signed in · Chats saved locally (connect PostgreSQL for cloud sync)"}
                   </p>
                 </>
               ) : (
                 <>
                   <p className="font-semibold">Guest mode (local browser only)</p>
-                  <p className="text-xs text-muted">Sign in with Google or GitHub to sync chats &amp; custom agents across devices (keys stay local).</p>
+                  <p className="text-xs text-muted">
+                    {cloudSyncEnabled
+                      ? `Sign in with ${formatProviderList(configuredProviders)} to sync chats & custom agents across devices (keys stay local).`
+                      : `Sign in with ${formatProviderList(configuredProviders)} to save your TonyChat profile & session (keys stay local).`}
+                  </p>
                 </>
               )}
             </div>
@@ -133,7 +138,9 @@ export default function SettingsPage() {
             </Link>
           ) : (
             <button type="button" onClick={openSignInModal} className="btn-primary text-xs">
-              Sign in (Google / GitHub)
+              {configuredProviders.length === 1
+                ? `Sign in with ${configuredProviders[0] === "google" ? "Google" : "GitHub"}`
+                : "Sign in"}
             </button>
           )}
         </section>

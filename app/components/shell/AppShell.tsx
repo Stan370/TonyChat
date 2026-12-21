@@ -23,7 +23,7 @@ function isActive(pathname: string, href: string) {
 /** Navigation rail on desktop, bottom tab bar with account & theme toggle on mobile. */
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? "/";
-  const { authenticated, user, openSignInModal } = useAuth();
+  const { authenticated, user, configuredProviders, openSignInModal } = useAuth();
 
   return (
     <div className="flex h-dvh overflow-hidden">
@@ -72,7 +72,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               onClick={openSignInModal}
               className={`btn-icon ${isActive(pathname, "/account") ? "bg-accent-soft text-accent" : ""}`}
               aria-label="Sign in"
-              title="Sign in (Google / GitHub)"
+              title={configuredProviders.length === 1 ? `Sign in with ${configuredProviders[0] === "google" ? "Google" : "GitHub"}` : "Sign in"}
             >
               <User size={18} />
             </button>

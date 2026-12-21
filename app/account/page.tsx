@@ -3,9 +3,9 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AlertTriangle, CheckCircle, Cloud, GitHub, LogOut, RefreshCw, Shield, Trash2, User } from "react-feather";
+import { AlertTriangle, CheckCircle, ChevronRight, Cloud, GitHub, LogOut, RefreshCw, Shield, Trash2, User } from "react-feather";
 import { useAuth, type OAuthProviderId } from "../components/auth/AuthProvider";
-import { GoogleIcon } from "../components/auth/SignInModal";
+import { formatProviderList, GoogleIcon } from "../components/auth/SignInModal";
 import ModelSelect from "../components/ModelSelect";
 import { saveModel, useAgents, useConversations, useFavorites, useModelCatalog } from "@/lib/agentStore";
 
@@ -44,7 +44,12 @@ function AccountContent() {
     syncNow,
     updateProfile,
     deleteAccount,
+    refresh,
   } = useAuth();
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
 
   const conversations = useConversations();
   const agents = useAgents();
@@ -133,18 +138,22 @@ function AccountContent() {
               </div>
               <div>
                 <h2 className="text-lg font-semibold">Sign in to TonyChat</h2>
-                <p className="text-sm text-muted">Keep your profile, chats, custom agents &amp; favorites in sync across devices.</p>
+                <p className="text-sm text-muted">
+                  {cloudSyncEnabled
+                    ? `Sign in with ${formatProviderList(configuredProviders)} to keep your profile, chats, custom agents & favorites in sync across devices.`
+                    : `Sign in with ${formatProviderList(configuredProviders)} to save your TonyChat profile and session. Signing in is always optional.`}
+                </p>
               </div>
             </div>
 
             {configuredProviders.length > 0 ? (
-              <div className="mt-5 grid gap-2.5 sm:grid-cols-2">
+              <div className={`mt-5 grid gap-2.5 ${configuredProviders.length > 1 ? "sm:grid-cols-2" : "max-w-sm"}`}>
                 {configuredProviders.includes("google") && (
                   <button
                     type="button"
                     disabled={oauthBusy !== null}
                     onClick={() => handleOAuth("google")}
-                    className="btn-secondary py-2.5 text-sm font-medium"
+                    className="btn-secondary w-full py-2.5 text-sm font-medium"
                   >
                     <GoogleIcon size={17} />
                     {oauthBusy === "google" ? "Redirecting to Google…" : "Continue with Google"}
@@ -155,7 +164,7 @@ function AccountContent() {
                     type="button"
                     disabled={oauthBusy !== null}
                     onClick={() => handleOAuth("github")}
-                    className="btn-secondary py-2.5 text-sm font-medium"
+                    className="btn-secondary w-full py-2.5 text-sm font-medium"
                   >
                     <GitHub size={17} />
                     {oauthBusy === "github" ? "Redirecting to GitHub…" : "Continue with GitHub"}
@@ -163,16 +172,22 @@ function AccountContent() {
                 )}
               </div>
             ) : (
-              <div className="mt-5 rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 text-xs leading-5 text-muted">
-                <p className="font-semibold text-fg">Third-party OAuth login is not configured on this server yet</p>
-                <p className="mt-1">
-                  To enable Google or GitHub sign-in, configure <code className="rounded bg-elevated px-1 py-0.5 font-mono">AUTH_SECRET</code>,{" "}
-                  <code className="rounded bg-elevated px-1 py-0.5 font-mono">AUTH_GOOGLE_ID</code> &amp;{" "}
-                  <code className="rounded bg-elevated px-1 py-0.5 font-mono">AUTH_GOOGLE_SECRET</code> (and{" "}
-                  <code className="rounded bg-elevated px-1 py-0.5 font-mono">DATABASE_URL</code> for Postgres persistence) in Vercel or{" "}
-                  <code className="rounded bg-elevated px-1 py-0.5 font-mono">.env.local</code>, then run{" "}
-                  <code className="rounded bg-elevated px-1 py-0.5 font-mono">npm run db:push</code>.
+              <div className="mt-5 space-y-2 rounded-2xl border border-line bg-canvas p-4 text-xs leading-5 text-muted">
+                <p className="font-semibold text-fg">Guest mode is active on this deployment</p>
+                <p>
+                  Sign-in isn&apos;t enabled on this server yet. You can continue using TonyChat right away — your chats and custom agents stay saved in this
+                  browser, and you can export JSON backups anytime in Settings.
                 </p>
+                <details className="pt-1">
+                  <summary className="inline-flex cursor-pointer list-none items-center gap-1 font-medium text-accent hover:underline">
+                    <ChevronRight size={12} /> Self-hosting admin setup
+                  </summary>
+                  <p className="mt-1.5 rounded-xl bg-surface p-2.5 text-[11px] leading-5">
+                    Set <code className="font-mono">AUTH_SECRET</code>, <code className="font-mono">AUTH_GOOGLE_ID</code>, and{" "}
+                    <code className="font-mono">AUTH_GOOGLE_SECRET</code> (plus <code className="font-mono">DATABASE_URL</code> +{" "}
+                    <code className="font-mono">npm run db:push</code> for cloud sync) in your server environment.
+                  </p>
+                </details>
               </div>
             )}
 
@@ -187,8 +202,8 @@ function AccountContent() {
                 <Cloud size={14} className="mt-0.5 shrink-0 text-accent" />
                 <span>
                   <b className="text-fg">Guest mode always works:</b> You currently have {conversations.length} local chat
-                  {conversations.length === 1 ? "" : "s"} and {customAgentCount} custom agent{customAgentCount === 1 ? "" : "s"} — signing in merges them
-                  automatically.
+                  {conversations.length === 1 ? "" : "s"} and {customAgentCount} custom agent{customAgentCount === 1 ? "" : "s"}
+                  {cloudSyncEnabled ? " — signing in merges them automatically." : " saved locally in this browser."}
                 </span>
               </div>
             </div>
@@ -292,7 +307,7 @@ function AccountContent() {
                   <p className="mt-0.5 text-xs text-muted">
                     {cloudSyncEnabled
                       ? `${conversations.length} chats · ${customAgentCount} custom agents · ${favorites.length} favorites`
-                      : "PostgreSQL DATABASE_URL is not configured yet — chats stay local in this browser."}
+                      : "Signed in with local storage — connect a PostgreSQL database to unlock cross-device cloud sync."}
                   </p>
                 </div>
                 {cloudSyncEnabled && (

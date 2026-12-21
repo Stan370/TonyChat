@@ -80,7 +80,8 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
   const syncedUserIdRef = useRef<string | null>(null);
   const convTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
-  const fetchAccount = useCallback(async () => {
+  const fetchAccount = useCallback(async (opts?: { showLoading?: boolean }) => {
+    if (opts?.showLoading) setLoading(true);
     try {
       const res = await fetch("/api/account", { cache: "no-store" });
       if (res.ok) {
@@ -249,6 +250,13 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     }
   }, []);
 
+  const openSignInModal = useCallback(() => {
+    setShowSignInModal(true);
+    void fetchAccount({ showLoading: account.configuredProviders.length === 0 });
+  }, [account.configuredProviders.length, fetchAccount]);
+
+  const refresh = useCallback(() => fetchAccount(), [fetchAccount]);
+
   return (
     <AuthContext.Provider
       value={{
@@ -266,8 +274,8 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
         syncNow,
         updateProfile,
         deleteAccount,
-        openSignInModal: () => setShowSignInModal(true),
-        refresh: fetchAccount,
+        openSignInModal,
+        refresh,
       }}
     >
       {children}

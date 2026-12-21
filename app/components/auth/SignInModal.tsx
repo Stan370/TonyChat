@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Cloud, GitHub, Shield, X } from "react-feather";
+import { Cloud, GitHub, RefreshCw, Shield, X } from "react-feather";
 import Modal from "../ui/Modal";
 import { useAuth, type OAuthProviderId } from "./AuthProvider";
 
@@ -29,12 +29,19 @@ export function GoogleIcon({ size = 18 }: { size?: number }) {
   );
 }
 
+export function formatProviderList(providers: OAuthProviderId[]): string {
+  const names = providers.map(p => (p === "google" ? "Google" : "GitHub"));
+  if (names.length === 0) return "an account";
+  if (names.length === 1) return names[0];
+  return `${names[0]} or ${names[1]}`;
+}
+
 interface SignInModalProps {
   onClose: () => void;
 }
 
 export default function SignInModal({ onClose }: SignInModalProps) {
-  const { configuredProviders, cloudSyncEnabled, signInWithProvider } = useAuth();
+  const { loading, configuredProviders, cloudSyncEnabled, signInWithProvider } = useAuth();
   const [busy, setBusy] = useState<OAuthProviderId | null>(null);
 
   const handleSignIn = async (provider: OAuthProviderId) => {
@@ -45,6 +52,8 @@ export default function SignInModal({ onClose }: SignInModalProps) {
       setBusy(null);
     }
   };
+
+  const providerLabel = formatProviderList(configuredProviders);
 
   return (
     <Modal onClose={onClose} label="Sign in to TonyChat" size="sm">
@@ -58,10 +67,17 @@ export default function SignInModal({ onClose }: SignInModalProps) {
 
         <div className="space-y-4 px-5 py-5">
           <p className="text-sm text-muted">
-            Sign in with Google or GitHub to save your profile and sync chats, custom agents &amp; favorites across devices. Signing in is always optional.
+            {cloudSyncEnabled
+              ? `Sign in with ${providerLabel} to save your profile and sync chats, custom agents & favorites across devices. Signing in is always optional.`
+              : `Sign in with ${providerLabel} to save your TonyChat profile and session. Signing in is always optional.`}
           </p>
 
-          {configuredProviders.length > 0 ? (
+          {loading ? (
+            <div className="flex items-center justify-center gap-2 rounded-2xl border border-line bg-canvas py-5 text-xs text-muted">
+              <RefreshCw size={14} className="animate-spin text-accent" />
+              Checking available sign-in providers…
+            </div>
+          ) : configuredProviders.length > 0 ? (
             <div className="space-y-2.5">
               {configuredProviders.includes("google") && (
                 <button
@@ -87,14 +103,21 @@ export default function SignInModal({ onClose }: SignInModalProps) {
               )}
             </div>
           ) : (
-            <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-3.5 text-xs leading-5 text-muted">
-              <p className="font-semibold text-fg">OAuth login is not configured on this instance yet</p>
+            <div className="rounded-2xl border border-line bg-canvas p-3.5 text-xs leading-5 text-muted">
+              <p className="font-semibold text-fg">Guest mode is active on this deployment</p>
               <p className="mt-1">
-                To enable Google or GitHub login, set <code className="rounded bg-elevated px-1 py-0.5 font-mono text-[11px]">AUTH_SECRET</code>,{" "}
-                <code className="rounded bg-elevated px-1 py-0.5 font-mono text-[11px]">AUTH_GOOGLE_ID</code> &amp;{" "}
-                <code className="rounded bg-elevated px-1 py-0.5 font-mono text-[11px]">AUTH_GOOGLE_SECRET</code> (plus optional{" "}
-                <code className="rounded bg-elevated px-1 py-0.5 font-mono text-[11px]">DATABASE_URL</code> for cloud sync) in your environment.
+                Account sign-in hasn&apos;t been enabled by the operator yet. You can still use every model and agent locally in your browser with full BYOK
+                support.
               </p>
+              <details className="mt-2 border-t border-line pt-2">
+                <summary className="cursor-pointer font-medium text-accent hover:underline">Self-hoster setup guide</summary>
+                <p className="mt-1.5 text-[11px] leading-4">
+                  Set <code className="rounded bg-elevated px-1 py-0.5 font-mono">AUTH_SECRET</code>,{" "}
+                  <code className="rounded bg-elevated px-1 py-0.5 font-mono">AUTH_GOOGLE_ID</code> &amp;{" "}
+                  <code className="rounded bg-elevated px-1 py-0.5 font-mono">AUTH_GOOGLE_SECRET</code> (and optional{" "}
+                  <code className="rounded bg-elevated px-1 py-0.5 font-mono">DATABASE_URL</code>), then restart or redeploy.
+                </p>
+              </details>
             </div>
           )}
 
@@ -111,7 +134,7 @@ export default function SignInModal({ onClose }: SignInModalProps) {
               <span>
                 {cloudSyncEnabled
                   ? "Existing local chats and custom agents will merge automatically when you sign in."
-                  : "Sign in saves your account session; attach a PostgreSQL DATABASE_URL to also enable cross-device cloud sync."}
+                  : "Sign in saves your account session; connecting a PostgreSQL database also unlocks cross-device cloud sync."}
               </span>
             </div>
           </div>
