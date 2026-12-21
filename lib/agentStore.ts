@@ -469,6 +469,8 @@ export type KeyStorageMode = "local" | "session";
 export interface ProviderKeyEntry {
   /** API key (may be empty for local Ollama or keyless Custom endpoints). */
   key?: string;
+  /** How this credential was obtained ("oauth" for OpenRouter PKCE, "api-key" otherwise). */
+  authMethod?: "api-key" | "oauth";
   /** Endpoint region for providers with several (see PROVIDERS[...].regions). */
   region?: string;
   /** Custom endpoint Base URL (for Ollama or Custom OpenAI-compatible provider). */
