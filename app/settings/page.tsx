@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Download, Lock, Monitor, Moon, Shield, Sun, Upload } from "react-feather";
+import { Cloud, Download, Lock, Monitor, Moon, Shield, Sun, Upload, User } from "react-feather";
+import { useAuth } from "../components/auth/AuthProvider";
 import ProviderKeyCard from "../components/settings/ProviderKeyCard";
 import TrustModal from "../components/settings/TrustModal";
 import {
@@ -38,6 +39,7 @@ function applyTheme(theme: Theme) {
 }
 
 export default function SettingsPage() {
+  const { authenticated, user, cloudSyncEnabled, syncStatus, openSignInModal } = useAuth();
   const keys = useProviderKeys();
   const storageMode = useKeyStorageMode();
   const conversations = useConversations();
@@ -93,6 +95,48 @@ export default function SettingsPage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
         <h1 className="text-3xl font-semibold tracking-tight">Settings</h1>
+
+        <section className="card mt-6 flex flex-wrap items-center justify-between gap-3 p-4">
+          <div className="flex items-center gap-3">
+            {authenticated && user?.image ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={user.image} alt={user.name || "Avatar"} className="h-10 w-10 rounded-full border border-line object-cover" referrerPolicy="no-referrer" />
+            ) : (
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-accent-soft text-accent">
+                <User size={18} />
+              </div>
+            )}
+            <div className="text-sm">
+              {authenticated && user ? (
+                <>
+                  <p className="font-semibold">{user.name || user.email}</p>
+                  <p className="flex items-center gap-1 text-xs text-muted">
+                    <Cloud size={12} className="text-accent" />
+                    {cloudSyncEnabled
+                      ? syncStatus === "synced"
+                        ? "Chats & custom agents synced to cloud · API keys local only"
+                        : "Cloud sync active · API keys local only"
+                      : "Signed in · Set DATABASE_URL to enable cloud sync"}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="font-semibold">Guest mode (local browser only)</p>
+                  <p className="text-xs text-muted">Sign in with Google or GitHub to sync chats &amp; custom agents across devices (keys stay local).</p>
+                </>
+              )}
+            </div>
+          </div>
+          {authenticated ? (
+            <Link href="/account" className="btn-secondary text-xs">
+              Manage account
+            </Link>
+          ) : (
+            <button type="button" onClick={openSignInModal} className="btn-primary text-xs">
+              Sign in (Google / GitHub)
+            </button>
+          )}
+        </section>
 
         <section className="mt-8">
           <div className="flex flex-wrap items-center justify-between gap-2">

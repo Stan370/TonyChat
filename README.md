@@ -21,7 +21,8 @@ Chat with **Claude 5.5**, **GPT-6**, **Gemini 4**, **DeepSeek**, **xAI Grok**, *
 - **Instant Live Artifacts.** Whenever an agent outputs a complete HTML page, browser game, or SVG, TonyChat streams it into a sandboxed side panel (`sandbox="allow-scripts"` without same-origin access) with live preview, code view, version switching, reload, and one-click download.
 - **Playable Use Case Gallery (No Key Required).** 23 ready-made prompts including 8 hand-built interactive games & mini web apps you can play immediately without an API key, then remix with one click.
 - **Rich Multimodal & Developer UX.** Drag or paste screenshots (`Ctrl+V`) for vision models, attach code/CSV/Markdown files, render **KaTeX math**, **Mermaid diagrams**, syntax-highlighted code, collapsible `<think>` reasoning traces, edit & resend messages, and export chats as Markdown or JSON backups.
-- **Agent Marketplace.** 12 curated built-in agents plus create, edit, favorite, and share custom agents via self-contained URLs — all stored in your browser with **zero database required**.
+- **Agent Marketplace.** 12 curated built-in agents plus create, edit, favorite, and share custom agents via self-contained URLs — works in zero-database guest mode or with optional cloud sync.
+- **Optional Accounts & Cloud Sync (Google / GitHub OAuth).** Powered by Auth.js v5 + PostgreSQL (Drizzle ORM). Visitors can sign in with Google or GitHub to save their profile and sync chats, custom agents & favorites across devices — while LLM API keys stay strictly in their browser.
 
 | Live game preview in chat | Playable use case examples |
 | --- | --- |
@@ -88,6 +89,22 @@ npm run dev
 Open [http://localhost:3000](http://localhost:3000) and paste any free or paid API key in **Settings** (or via the inline **Connect** button in the model picker). No `.env.local` file is required for BYOK usage!
 
 If you want to pre-configure server-side keys for self-hosting, copy `.env.example` to `.env.local` and fill in only the providers you want.
+
+### Optional: Enable Google / GitHub Login & Cloud Sync (PostgreSQL)
+
+TonyChat runs with **zero database** by default. To enable user accounts and cross-device sync (profile, conversations, custom agents, favorites — API keys remain browser-only):
+
+1. Create a PostgreSQL database (Neon, Supabase, Vercel Postgres, or `docker compose --profile db up`) and set `DATABASE_URL` in `.env.local` (or Vercel Environment Variables).
+2. Generate an Auth.js secret (`openssl rand -base64 32`) and set `AUTH_SECRET`.
+3. Create OAuth credentials in [Google Cloud Console](https://console.cloud.google.com/apis/credentials) (and/or [GitHub Developer Settings](https://github.com/settings/developers)):
+   - Google Authorized Redirect URI: `https://<your-domain>/api/auth/callback/google` (and `http://localhost:3000/api/auth/callback/google` for local dev)
+   - GitHub Callback URL: `https://<your-domain>/api/auth/callback/github`
+   - Set `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` (and optionally `AUTH_GITHUB_ID`, `AUTH_GITHUB_SECRET`).
+4. Push the schema once:
+
+```bash
+npm run db:push
+```
 
 ### Docker (Self-Hosting)
 
