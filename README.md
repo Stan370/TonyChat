@@ -4,8 +4,8 @@
 [![Next.js](https://img.shields.io/badge/Next.js-15-black)](https://nextjs.org/)
 [![BYOK](https://img.shields.io/badge/BYOK-Zero--Trust%20Direct-emerald)](#zero-trust-byok--privacy)
 
-**A lightweight, zero-database, bring-your-own-key (BYOK) AI Agent & Live Artifact Studio.**
-Chat with **Claude 5.5**, **GPT-6**, **Gemini 4**, **DeepSeek**, **xAI Grok**, **Groq**, **OpenRouter**, **Mistral**, **Zhipu GLM**, **SiliconFlow**, **local Ollama**, or **any custom OpenAI-compatible endpoint** — and run generated HTML/SVG apps & games live right beside your chat.
+**A lightweight, local-first, bring-your-own-key (BYOK) AI Agent & Live Artifact Studio — with optional PostgreSQL cloud sync.**
+Chat with **Claude 5.5**, **GPT-6**, **Gemini 4**, **DeepSeek**, **xAI Grok**, **Groq**, **OpenRouter**, **Mistral**, **Zhipu GLM**, **SiliconFlow**, **local Ollama**, or **any custom OpenAI-compatible endpoint** — and run generated HTML/SVG apps & games live right beside your chat. Works out of the box in zero-database guest mode, or connect PostgreSQL + Google/GitHub OAuth to sync chats, custom agents & favorites across devices.
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FStan370%2FTonyChat)
 
@@ -36,7 +36,7 @@ Chat with **Claude 5.5**, **GPT-6**, **Gemini 4**, **DeepSeek**, **xAI Grok**, *
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ Your Browser (localStorage / optional sessionStorage — zero database)   │
+│ Your Browser (API keys stay browser-only — never stored in PostgreSQL)  │
 │                                                                         │
 │  Direct Mode (default for Gemini, OpenRouter, Anthropic, Groq,          │
 │  Mistral, local Ollama, Custom):                                        │
@@ -100,10 +100,11 @@ TonyChat runs with **zero database** by default. To enable user accounts and cro
    - Google Authorized Redirect URI: `https://<your-domain>/api/auth/callback/google` (and `http://localhost:3000/api/auth/callback/google` for local dev)
    - GitHub Callback URL: `https://<your-domain>/api/auth/callback/github`
    - Set `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` (and optionally `AUTH_GITHUB_ID`, `AUTH_GITHUB_SECRET`).
-4. Push the schema once:
+4. Apply the database migrations once (works over HTTPS/WSS 443 for Neon and standard TCP for other PostgreSQL hosts):
 
 ```bash
-npm run db:push
+npm run db:migrate
+# or push directly with Drizzle Kit: npm run db:push
 ```
 
 ### Docker (Self-Hosting)
@@ -124,15 +125,18 @@ npm run start      # Start production server
 npm run lint       # Run ESLint
 npm run typecheck  # Run strict TypeScript checks
 npm test           # Run Vitest unit tests
+npm run db:migrate # Apply Drizzle SQL migrations (supports Neon WSS/443 & Postgres)
+npm run db:push    # Push schema directly via drizzle-kit
 ```
 
 ---
 
 ## Project Structure
 
-- `app/` — Next.js App Router pages (`/`, `/chat`, `/store`, `/usecases`, `/settings`) and Edge API routes (`/api/chat`, `/api/models`)
-- `app/components/` — Navigation shell, Portal-rendered pickers, Composer (text + vision), Artifact preview panel, Mermaid & KaTeX Markdown renderer, Quick-Connect BYOK modal
-- `lib/` — Provider registry (`providers.ts`), model catalog & resolution (`modelConfig.ts`), Zero-Trust browser-direct streaming (`browserDirect.ts`), shared multimodal message formatting (`messageFormat.ts`), browser storage (`agentStore.ts`), artifact & thinking parsers (`artifacts.ts`, `thinking.ts`)
+- `app/` — Next.js App Router pages (`/`, `/chat`, `/store`, `/usecases`, `/settings`, `/account`, `/auth/openrouter`) and API routes (`/api/chat`, `/api/models`, `/api/auth`, `/api/account`, `/api/sync/*`)
+- `app/components/` — Navigation shell, Portal-rendered pickers, Composer (text + vision), Artifact preview panel, Mermaid & KaTeX Markdown renderer, Quick-Connect BYOK & Trust modals, AuthProvider & SignInModal
+- `lib/` — Provider registry (`providers.ts`), model catalog & resolution (`modelConfig.ts`), Zero-Trust browser-direct streaming (`browserDirect.ts`), OpenRouter OAuth PKCE (`openrouterOAuth.ts`), shared multimodal message formatting (`messageFormat.ts`), browser storage (`agentStore.ts`), cloud sync merge helpers (`syncMerge.ts`), artifact & thinking parsers (`artifacts.ts`, `thinking.ts`)
+- `lib/db/` & `drizzle/` — Drizzle PostgreSQL schema (8 tables), automatic Neon Serverless / `postgres.js` lazy client, and SQL migrations (`scripts/db-migrate.mjs`)
 - `lib/server/` — Server-side provider streaming adapters (`@anthropic-ai/sdk`, `openai`, `@google/genai`), model discovery, SSRF-safe auth, and IP rate limiting
 - `tests/` — Vitest unit test suite
 
