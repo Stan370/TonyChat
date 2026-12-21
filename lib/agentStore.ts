@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BUILTIN_AGENTS, DEFAULT_AGENT_ID, LEGACY_AGENT_IDS, getBuiltinAgent } from "@/lib/agents";
 import { allModelConfigs, modelRef } from "@/lib/modelConfig";
 import { MODEL_PROVIDERS, PROVIDERS, type ModelProvider } from "@/lib/providers";
+import type { SyncSnapshot } from "@/lib/syncMerge";
 import type { Agent, Attachment, ChatMessage, Conversation, ModelProviderConfig, ProviderAvailability } from "@/lib/types";
 
 const KEYS = {
@@ -30,6 +31,20 @@ const MAX_RECENTS = 8;
 // ---- Storage primitives & change notifications ---------------------------------
 
 const listeners = new Set<() => void>();
+
+export interface CloudSyncSink {
+  upsertAgent: (agent: Agent) => void;
+  deleteAgent: (id: string) => void;
+  setFavorites: (favorites: string[]) => void;
+  upsertConversation: (conversation: Conversation, messages?: ChatMessage[]) => void;
+  deleteConversation: (id: string) => void;
+}
+
+let cloudSink: CloudSyncSink | null = null;
+
+export function registerCloudSyncSink(sink: CloudSyncSink | null) {
+  cloudSink = sink;
+}
 
 function notify() {
   listeners.forEach(listener => listener());
@@ -140,6 +155,7 @@ export function saveCustomAgent(agent: Agent): Agent {
   const saved: Agent = { ...agent, custom: true, featured: false, createdAt: agent.createdAt ?? new Date().toISOString() };
   const others = getCustomAgents().filter(a => a.id !== saved.id);
   write(KEYS.customAgents, [...others, saved]);
+  cloudSink?.upsertAgent(saved);
   return saved;
 }
 
@@ -152,6 +168,7 @@ export function deleteCustomAgent(id: string) {
     window.localStorage.removeItem(KEYS.messages(conversation.id));
   }
   write(KEYS.conversations, readConversations().filter(c => c.agentId !== id));
+  cloudSink?.deleteAgent(id);
 }
 
 let takenLegacyAgent: { agent: Agent | undefined } | null = null;
@@ -184,6 +201,7 @@ export function toggleFavorite(id: string): string[] {
   const current = getFavorites();
   const next = current.includes(id) ? current.filter(f => f !== id) : [...current, id];
   write(KEYS.favorites, next);
+  cloudSink?.setFavorites(next);
   return next;
 }
 
@@ -279,6 +297,7 @@ export function createConversation(input: {
   };
   write(KEYS.conversations, [conversation, ...readConversations()]);
   markAgentUsed(input.agentId);
+  cloudSink?.upsertConversation(conversation);
   return conversation;
 }
 
@@ -286,17 +305,24 @@ export function updateConversation(id: string, patch: Partial<Omit<Conversation,
   const all = readConversations();
   const index = all.findIndex(c => c.id === id);
   if (index === -1) return;
-  all[index] = { ...all[index], ...patch, ...(touch ? { updatedAt: new Date().toISOString() } : {}) };
+  const updated = { ...all[index], ...patch, ...(touch ? { updatedAt: new Date().toISOString() } : {}) };
+  all[index] = updated;
   write(KEYS.conversations, all);
+  cloudSink?.upsertConversation(updated);
 }
 
 export function deleteConversation(id: string) {
   window.localStorage.removeItem(KEYS.messages(id));
   write(KEYS.conversations, readConversations().filter(c => c.id !== id));
+  cloudSink?.deleteConversation(id);
 }
 
 export function deleteAllConversations() {
-  for (const conversation of readConversations()) window.localStorage.removeItem(KEYS.messages(conversation.id));
+  const all = readConversations();
+  for (const conversation of all) {
+    window.localStorage.removeItem(KEYS.messages(conversation.id));
+    cloudSink?.deleteConversation(conversation.id);
+  }
   write(KEYS.conversations, []);
 }
 
@@ -305,7 +331,40 @@ export function loadMessages(conversationId: string): ChatMessage[] {
 }
 
 export function saveMessages(conversationId: string, messages: ChatMessage[]) {
-  write(KEYS.messages(conversationId), messages.slice(-MAX_MESSAGES_PER_CONVERSATION), { silent: true });
+  const trimmed = messages.slice(-MAX_MESSAGES_PER_CONVERSATION);
+  write(KEYS.messages(conversationId), trimmed, { silent: true });
+  const conv = getConversation(conversationId);
+  if (conv) cloudSink?.upsertConversation(conv, trimmed);
+}
+
+/** Build a clean local snapshot for Cloud Sync (explicitly excludes API keys). */
+export function getLocalSyncSnapshot(): SyncSnapshot {
+  const conversations = readConversations();
+  const messages: Record<string, ChatMessage[]> = {};
+  for (const c of conversations) {
+    messages[c.id] = loadMessages(c.id);
+  }
+  return {
+    customAgents: getCustomAgents(),
+    favorites: getFavorites(),
+    conversations,
+    messages,
+  };
+}
+
+/** Hydrate browser storage from a merged cloud snapshot without triggering write-back loops. */
+export function applySyncedSnapshot(snapshot: SyncSnapshot) {
+  if (typeof window === "undefined") return;
+  write(KEYS.customAgents, snapshot.customAgents, { silent: true });
+  write(KEYS.favorites, snapshot.favorites, { silent: true });
+  write(KEYS.conversations, snapshot.conversations, { silent: true });
+  for (const conv of snapshot.conversations) {
+    const msgs = snapshot.messages[conv.id];
+    if (Array.isArray(msgs)) {
+      write(KEYS.messages(conv.id), msgs.slice(-MAX_MESSAGES_PER_CONVERSATION), { silent: true });
+    }
+  }
+  notify();
 }
 
 /** Short title from the first line of a message. */
