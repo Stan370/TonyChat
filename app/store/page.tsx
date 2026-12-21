@@ -147,7 +147,7 @@ function Marketplace() {
             <h1 className="text-3xl font-semibold tracking-tight">Agent marketplace</h1>
             <p className="mt-1 text-muted">Specialized AI agents for coding, games, writing, learning and more. Create and share your own.</p>
           </div>
-          <button type="button" onClick={() => setForm({ mode: "create" })} className="btn-primary self-start sm:self-auto">
+          <button type="button" onClick={() => setForm({ mode: "create" })} className="btn-primary shrink-0 self-start whitespace-nowrap sm:self-auto">
             <Plus size={16} /> Create agent
           </button>
         </header>

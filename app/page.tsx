@@ -4,12 +4,13 @@ import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, GitHub } from "react-feather";
+import { ArrowRight, GitHub, Key, Shield } from "react-feather";
 import JsonLd from "./components/JsonLd";
 import ModelSelect from "./components/ModelSelect";
 import AgentCard from "./components/agents/AgentCard";
 import AgentPicker from "./components/agents/AgentPicker";
 import Composer, { ComposerHandle } from "./components/chat/Composer";
+import QuickKeyModal from "./components/settings/QuickKeyModal";
 import UseCaseGallery from "./components/usecases/UseCaseGallery";
 import { BUILTIN_AGENTS, getBuiltinAgent } from "@/lib/agents";
 import { useAgents, useModelCatalog } from "@/lib/agentStore";
@@ -35,16 +36,24 @@ export default function Home() {
   const [model, setModel] = useState("");
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [showKeyModal, setShowKeyModal] = useState(false);
+  const [pendingSubmit, setPendingSubmit] = useState(false);
   const composerRef = useRef<ComposerHandle>(null);
 
   const noProviders = availability !== null && !MODEL_PROVIDERS.some(p => availability[p]);
   const featuredAgents = agents.filter(a => a.featured).slice(0, 6);
 
-  const submit = () => startChat(router.push, { agentId: agent.id, prompt: input, attachments, model: model || undefined });
+  const submit = () => {
+    if (noProviders) {
+      setPendingSubmit(true);
+      setShowKeyModal(true);
+      return;
+    }
+    startChat(router.push, { agentId: agent.id, prompt: input, attachments, model: model || undefined });
+  };
 
   const quickAction = (action: (typeof QUICK_ACTIONS)[number]) => {
     const next = getBuiltinAgent(action.agentId);
-    // Commit the template synchronously so focus() can place the caret after it.
     flushSync(() => {
       if (next) setAgent(next);
       setInput(action.text);
@@ -55,18 +64,24 @@ export default function Home() {
   return (
     <div className="h-full overflow-y-auto">
       <JsonLd />
-      {/* Hero: Manus-style prompt box */}
-      <section className="relative overflow-hidden">
-        <div aria-hidden className="pointer-events-none absolute inset-x-0 -top-40 h-[480px] bg-[radial-gradient(ellipse_at_top,rgb(var(--accent)/0.14),transparent_65%)]" />
+      {/* Hero: overflow-hidden is strictly scoped to the decorative radial backdrop so popovers never clip. */}
+      <section className="relative">
+        <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="absolute inset-x-0 -top-40 h-[480px] bg-[radial-gradient(ellipse_at_top,rgb(var(--accent)/0.14),transparent_65%)]" />
+        </div>
         <div className="relative mx-auto max-w-3xl px-4 pb-10 pt-[9vh] sm:px-6">
-          <Link href="/usecases?cat=games" className="mx-auto mb-6 flex w-fit items-center gap-2 rounded-full border border-line bg-surface/80 px-3 py-1 text-xs text-muted shadow-card backdrop-blur transition-colors hover:text-fg">
+          <Link
+            href="/usecases?cat=games"
+            className="mx-auto mb-6 flex w-fit items-center gap-2 rounded-full border border-line bg-surface/80 px-3 py-1 text-xs text-muted shadow-card backdrop-blur transition-colors hover:text-fg"
+          >
             <span className="rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-accent-fg">NEW</span>
-            Build and play games right in the chat
+            Build &amp; play games right in chat · Zero-Trust BYOK
             <ArrowRight size={12} />
           </Link>
           <h1 className="text-center text-4xl font-semibold tracking-tight sm:text-5xl">What can I do for you?</h1>
           <p className="mx-auto mt-3 max-w-xl text-center text-muted">
-            Pick an agent, describe the task, and TonyChat gets to work: games, web apps, code reviews, research and more, on Claude, GPT or Gemini.
+            Bring your own key (free tiers supported). Run Claude 5.5, GPT-6, Gemini 4, DeepSeek, Groq, OpenRouter, or local Ollama with live interactive
+            previews and zero database.
           </p>
 
           <div className="mt-8">
@@ -99,13 +114,20 @@ export default function Home() {
           </div>
 
           {noProviders && (
-            <p className="mx-auto mt-6 max-w-xl rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-center text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
-              No model is set up yet.{" "}
-              <Link href="/settings" className="font-semibold underline underline-offset-2">
-                Add a free API key
-              </Link>{" "}
-              (Google Gemini, OpenRouter or Groq take about a minute, no card). You can still browse agents and play the examples below.
-            </p>
+            <div className="mx-auto mt-6 flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 px-4 py-3 text-xs text-fg">
+              <div className="flex items-start gap-2.5">
+                <Shield size={16} className="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <div>
+                  <p className="font-semibold">Bring your own key — start free in 30 seconds</p>
+                  <p className="mt-0.5 text-muted">
+                    Google Gemini, OpenRouter &amp; Groq offer free API keys (no credit card). Keys stay in your browser and call providers directly.
+                  </p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setShowKeyModal(true)} className="btn-primary shrink-0 px-3 py-1.5 text-xs">
+                <Key size={13} /> Connect free key
+              </button>
+            </div>
           )}
         </div>
       </section>
@@ -115,7 +137,7 @@ export default function Home() {
         <div className="mb-5 flex items-end justify-between gap-4">
           <div>
             <h2 className="text-2xl font-semibold tracking-tight">Use case gallery</h2>
-            <p className="mt-1 text-sm text-muted">Play an example, run its prompt, or remix it into something new.</p>
+            <p className="mt-1 text-sm text-muted">Play an example with no API key, run its prompt, or remix it into something new.</p>
           </div>
           <Link href="/usecases" className="hidden text-sm font-medium text-accent hover:underline sm:block">
             View all
@@ -144,16 +166,42 @@ export default function Home() {
 
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-6 text-xs text-subtle sm:flex-row sm:px-6">
-          <span>© {new Date().getFullYear()} TonyChat · Open source under the MIT license</span>
+          <span>© {new Date().getFullYear()} TonyChat · Open source under the MIT license · Zero-Trust BYOK</span>
           <nav className="flex items-center gap-4">
-            <Link href="/store" className="hover:text-fg">Agents</Link>
-            <Link href="/usecases" className="hover:text-fg">Use cases</Link>
+            <Link href="/store" className="hover:text-fg">
+              Agents
+            </Link>
+            <Link href="/usecases" className="hover:text-fg">
+              Use cases
+            </Link>
+            <Link href="/settings" className="hover:text-fg">
+              API Keys
+            </Link>
             <a href="https://github.com/Stan370/TonyChat" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-fg">
               <GitHub size={13} /> GitHub
             </a>
           </nav>
         </div>
       </footer>
+
+      {showKeyModal && (
+        <QuickKeyModal
+          initialProvider="gemini"
+          onClose={() => {
+            setShowKeyModal(false);
+            setPendingSubmit(false);
+          }}
+          onConnected={(provider, discovered) => {
+            const first = discovered?.[0]?.model;
+            const chosen = model || first || "";
+            if (chosen) setModel(chosen);
+            if (pendingSubmit && (input.trim() || attachments.length)) {
+              setPendingSubmit(false);
+              startChat(router.push, { agentId: agent.id, prompt: input, attachments, model: chosen || undefined });
+            }
+          }}
+        />
+      )}
     </div>
   );
 }
