@@ -12,12 +12,15 @@ const PROVIDER_ALIASES: Record<string, ModelProvider> = {
   anthropic: "claude",
   gemini: "gemini",
   google: "gemini",
+  deepseek: "deepseek",
+  xai: "xai",
 };
 
-export async function POST(request: Request, { params }: { params: { provider: string } }) {
-  const provider = PROVIDER_ALIASES[params.provider];
+export async function POST(request: Request, { params }: { params: Promise<{ provider: string }> }) {
+  const { provider: rawProvider } = await params;
+  const provider = PROVIDER_ALIASES[rawProvider];
   if (!provider) {
-    return new Response(JSON.stringify({ message: `Unknown provider "${params.provider}".` }), {
+    return new Response(JSON.stringify({ message: `Unknown provider "${rawProvider}".` }), {
       status: 404,
       headers: { "Content-Type": "application/json" },
     });

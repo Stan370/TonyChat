@@ -1,19 +1,21 @@
 // Server-only: streaming adapters for each model provider.
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
-import { GoogleGenerativeAI, GoogleGenerativeAIFetchError } from "@google/generative-ai";
+import { GoogleGenAI } from "@google/genai";
 import { apiModelId } from "@/lib/modelConfig";
+import { toAnthropicMessages, toGeminiContents, toOpenAIMessages, type NormalizedMessage } from "@/lib/messageFormat";
 import { PROVIDERS, type ModelProvider } from "@/lib/providers";
-import type { ChatMessage, ModelProviderConfig } from "@/lib/types";
-import type { ProviderCredentials } from "./providerAuth";
+import type { ModelProviderConfig } from "@/lib/types";
+import { markServerProviderUnhealthy, type ProviderCredentials } from "./providerAuth";
 
 export { getServerAvailability as getAvailability } from "./providerAuth";
 
 export interface ProviderRequest {
   config: ModelProviderConfig;
   systemPrompt?: string;
-  /** Alternating history that starts and ends with a user message. */
-  messages: ChatMessage[];
+  /** Alternating normalized history that starts and ends with a user message. */
+  messages: NormalizedMessage[];
+  temperature?: number;
   signal?: AbortSignal;
 }
 
@@ -29,28 +31,29 @@ const REFUSAL_NOTE = "\n\n[The model declined to continue this response.]";
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://tony-chat-nine.vercel.app";
 
 export class ChatError extends Error {
-  constructor(message: string, public status: number) {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
     super(message);
   }
 }
 
 const streamClaude: ProviderAdapter = async (req, credentials) => {
-  const client = new Anthropic({ apiKey: credentials.apiKey });
+  const client = new Anthropic({
+    apiKey: credentials.apiKey,
+    baseURL: credentials.baseURL || undefined,
+  });
   const { config } = req;
+  const temp = req.temperature ?? config.temperature;
 
-  const stream = await client.beta.messages.create(
+  const stream = await client.messages.create(
     {
       model: apiModelId(config),
       max_tokens: config.maxTokens ?? 64000,
       ...(req.systemPrompt ? { system: req.systemPrompt } : {}),
-      messages: req.messages.map(m => ({ role: m.role, content: m.content })),
-      ...(config.effort ? { output_config: { effort: config.effort } } : {}),
-      ...(config.temperature !== undefined ? { temperature: config.temperature } : {}),
-      // Server-side refusal fallback: if the model declines for policy reasons,
-      // the API retries on its default fallback model inside the same call.
-      // Models without fallback support simply run alone.
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
+      messages: toAnthropicMessages(req.messages) as Anthropic.MessageParam[],
+      ...(temp !== undefined ? { temperature: temp } : {}),
       stream: true,
     },
     { signal: req.signal },
@@ -58,28 +61,36 @@ const streamClaude: ProviderAdapter = async (req, credentials) => {
 
   return (async function* () {
     let stopReason: string | null | undefined;
+    let thinking = false;
     for await (const event of stream) {
-      if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
-        yield event.delta.text;
+      if (event.type === "content_block_delta") {
+        const delta = event.delta as { type: string; text?: string; thinking?: string };
+        if (delta.type === "thinking_delta" && delta.thinking) {
+          if (!thinking) {
+            thinking = true;
+            yield "<think>";
+          }
+          yield delta.thinking;
+        } else if (delta.type === "text_delta" && delta.text) {
+          if (thinking) {
+            thinking = false;
+            yield "</think>\n\n";
+          }
+          yield delta.text;
+        }
       } else if (event.type === "message_delta") {
         stopReason = event.delta.stop_reason;
       }
     }
+    if (thinking) yield "</think>\n\n";
     if (stopReason === "refusal") yield REFUSAL_NOTE;
     else if (stopReason === "max_tokens") yield TRUNCATED_NOTE;
   })();
 };
 
-function chatMessages(req: ProviderRequest): OpenAI.Chat.ChatCompletionMessageParam[] {
-  const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [];
-  if (req.systemPrompt) messages.push({ role: "system", content: req.systemPrompt });
-  for (const m of req.messages) messages.push({ role: m.role, content: m.content });
-  return messages;
-}
-
 /**
  * Turns an OpenAI-style chunk stream into text. Reasoning deltas
- * (`reasoning_content` / `reasoning`, sent by GLM, DeepSeek-R1, GPT-OSS and
+ * (`reasoning_content` / `reasoning`, sent by DeepSeek, GLM, GPT-OSS and
  * others) are wrapped in <think>…</think> so the UI can show them collapsed.
  */
 async function* chunkText(stream: AsyncIterable<OpenAI.Chat.ChatCompletionChunk>) {
@@ -119,14 +130,15 @@ const streamOpenAI: ProviderAdapter = async (req, credentials) => {
     organization: credentials.byok ? undefined : process.env.OPENAI_ORG_ID || undefined,
   });
   const { config } = req;
+  const temp = req.temperature ?? config.temperature;
 
   const stream = await client.chat.completions.create(
     {
       model: apiModelId(config),
-      messages: chatMessages(req),
-      // GPT-5.x models reject max_tokens; max_completion_tokens covers reasoning + output.
+      messages: toOpenAIMessages(req.messages, req.systemPrompt) as OpenAI.Chat.ChatCompletionMessageParam[],
+      // Modern GPT-5/GPT-6 models use max_completion_tokens (covering reasoning + output).
       max_completion_tokens: config.maxTokens ?? 32000,
-      ...(config.temperature !== undefined ? { temperature: config.temperature } : {}),
+      ...(temp !== undefined ? { temperature: temp } : {}),
       ...(config.topP !== undefined ? { top_p: config.topP } : {}),
       stream: true,
     },
@@ -135,9 +147,10 @@ const streamOpenAI: ProviderAdapter = async (req, credentials) => {
   return chunkText(stream);
 };
 
-/** OpenRouter, Groq, Mistral, Zhipu, SiliconFlow and Ollama all speak the OpenAI chat format. */
+/** OpenRouter, DeepSeek, xAI, Groq, Mistral, Zhipu, SiliconFlow, Ollama and Custom speak OpenAI chat format. */
 const streamCompatible: ProviderAdapter = async (req, credentials) => {
   const { config } = req;
+  const temp = req.temperature ?? config.temperature;
   const client = new OpenAI({
     apiKey: credentials.apiKey || "none",
     baseURL: credentials.baseURL,
@@ -148,8 +161,9 @@ const streamCompatible: ProviderAdapter = async (req, credentials) => {
     client.chat.completions.create(
       {
         model: apiModelId(config),
-        messages: chatMessages(req),
+        messages: toOpenAIMessages(req.messages, req.systemPrompt) as OpenAI.Chat.ChatCompletionMessageParam[],
         ...(withLimit && config.maxTokens ? { max_tokens: config.maxTokens } : {}),
+        ...(temp !== undefined ? { temperature: temp } : {}),
         stream: true,
       },
       { signal: req.signal },
@@ -168,40 +182,52 @@ const streamCompatible: ProviderAdapter = async (req, credentials) => {
 };
 
 const streamGemini: ProviderAdapter = async (req, credentials) => {
-  const genAI = new GoogleGenerativeAI(credentials.apiKey ?? "");
+  const ai = new GoogleGenAI({
+    apiKey: credentials.apiKey ?? "",
+    ...(credentials.baseURL && credentials.baseURL !== "https://generativelanguage.googleapis.com"
+      ? { httpOptions: { baseUrl: credentials.baseURL } }
+      : {}),
+  });
   const { config } = req;
-  const model = genAI.getGenerativeModel(
-    {
-      model: apiModelId(config),
-      ...(req.systemPrompt ? { systemInstruction: req.systemPrompt } : {}),
-    },
-    credentials.baseURL ? { baseUrl: credentials.baseURL } : undefined,
-  );
+  const temp = req.temperature ?? config.temperature;
 
-  const result = await model.generateContentStream(
-    {
-      contents: req.messages.map(m => ({
-        role: m.role === "assistant" ? "model" : "user",
-        parts: [{ text: m.content }],
-      })),
-      generationConfig: {
-        maxOutputTokens: config.maxTokens ?? 32768,
-        // Gemini 3+ recommends the default temperature; only send overrides when configured.
-        ...(config.temperature !== undefined ? { temperature: config.temperature } : {}),
-        ...(config.topP !== undefined ? { topP: config.topP } : {}),
-      },
+  const stream = await ai.models.generateContentStream({
+    model: apiModelId(config),
+    contents: toGeminiContents(req.messages),
+    config: {
+      ...(req.systemPrompt ? { systemInstruction: req.systemPrompt } : {}),
+      maxOutputTokens: config.maxTokens ?? 65536,
+      ...(temp !== undefined ? { temperature: temp } : {}),
+      ...(config.topP !== undefined ? { topP: config.topP } : {}),
+      abortSignal: req.signal,
     },
-    { signal: req.signal },
-  );
+  });
 
   return (async function* () {
     let finishReason: string | undefined;
-    for await (const chunk of result.stream) {
+    let thinking = false;
+    for await (const chunk of stream) {
       const candidate = chunk.candidates?.[0];
-      if (candidate?.finishReason) finishReason = candidate.finishReason;
-      const text = candidate?.content?.parts?.map(p => p.text ?? "").join("") ?? "";
-      if (text) yield text;
+      if (candidate?.finishReason) finishReason = String(candidate.finishReason);
+      for (const part of candidate?.content?.parts ?? []) {
+        const typed = part as { text?: string; thought?: boolean };
+        if (!typed.text) continue;
+        if (typed.thought) {
+          if (!thinking) {
+            thinking = true;
+            yield "<think>";
+          }
+          yield typed.text;
+        } else {
+          if (thinking) {
+            thinking = false;
+            yield "</think>\n\n";
+          }
+          yield typed.text;
+        }
+      }
     }
+    if (thinking) yield "</think>\n\n";
     if (finishReason === "MAX_TOKENS") yield TRUNCATED_NOTE;
     else if (finishReason && !["STOP", "FINISH_REASON_UNSPECIFIED"].includes(finishReason)) yield REFUSAL_NOTE;
   })();
@@ -217,17 +243,12 @@ const ADAPTERS: Record<(typeof PROVIDERS)[ModelProvider]["api"], ProviderAdapter
 function errorStatus(error: unknown): number | undefined {
   if (error instanceof Anthropic.APIError) return error.status;
   if (error instanceof OpenAI.APIError) return error.status;
-  if (error instanceof GoogleGenerativeAIFetchError) return error.status;
+  const status = (error as { status?: unknown; code?: unknown })?.status;
+  if (typeof status === "number") return status;
   return undefined;
 }
 
-function keyHint(provider: ModelProvider, byok: boolean): string {
-  if (byok) return "Update your key in Settings.";
-  const name = PROVIDERS[provider].envKeys[0];
-  return name ? `Check ${name} in the server environment.` : "Check the server configuration.";
-}
-
-/** Translate an upstream SDK error into a user-facing ChatError. */
+/** Translate an upstream SDK error into a clear, user-facing ChatError. */
 export function toChatError(error: unknown, provider: ModelProvider, model: string, byok = false): ChatError {
   if (error instanceof ChatError) return error;
   const status = errorStatus(error);
@@ -237,16 +258,23 @@ export function toChatError(error: unknown, provider: ModelProvider, model: stri
   switch (status) {
     case 401:
     case 403:
-      return new ChatError(`${label} rejected the API key. ${keyHint(provider, byok)}`, 502);
+      if (!byok) {
+        markServerProviderUnhealthy(provider);
+        return new ChatError(
+          `This server's ${label} key is currently unavailable. Add your own API key in Settings (free providers like Google Gemini, OpenRouter, or Groq take ~1 min) to keep chatting.`,
+          503,
+        );
+      }
+      return new ChatError(`${label} rejected your API key. Update your key in Settings.`, 401);
     case 402:
       return new ChatError(`${label} says the account is out of credit: ${detail}`, 402);
     case 404:
-      return new ChatError(`Model "${model}" isn't available on ${label} right now. Pick another model.`, 502);
+      return new ChatError(`Model "${model}" isn't available on ${label} right now. Pick another model.`, 404);
     case 413:
     case 429:
       return new ChatError(
         freeTier
-          ? `${label}'s free-tier limit was reached. Wait a minute or pick another model. (${detail})`
+          ? `${label}'s free-tier rate limit was reached. Wait a moment or switch to another model. (${detail})`
           : `${label} is rate limiting requests. Try again shortly.`,
         429,
       );

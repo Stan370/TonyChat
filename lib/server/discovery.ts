@@ -1,6 +1,7 @@
 // Server-only: discover current models from provider APIs, and verify visitor keys.
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
+import { modelRef } from "@/lib/modelConfig";
 import { PROVIDERS, type ModelProvider } from "@/lib/providers";
 import type { ModelProviderConfig } from "@/lib/types";
 import { keyTag, serverBaseURL, type ProviderCredentials } from "./providerAuth";
@@ -9,8 +10,9 @@ const TTL_MS = 60 * 60 * 1000;
 const TIMEOUT_MS = 8000;
 const cache = new Map<string, { at: number; models: ModelProviderConfig[] }>();
 
-/** Ids that aren't chat models (speech, embeddings, safety classifiers, OCR, images). */
-const NON_CHAT = /embed|whisper|tts|speech|audio|transcri|guard|safeguard|moderation|safety|ocr|rerank|orpheus|playai|lyria|image|flux|diffusion|kolors|voxtral/i;
+/** Ids that aren't chat models (speech, embeddings, safety classifiers, OCR, images, video). */
+const NON_CHAT =
+  /embed|whisper|tts|speech|audio|transcri|guard|safeguard|moderation|safety|ocr|rerank|orpheus|playai|lyria|image|flux|diffusion|kolors|voxtral|dall-e|sora|veo|imagen|realtime|babbage|davinci|computer-use-preview/i;
 
 interface OpenRouterModel {
   id: string;
@@ -36,12 +38,15 @@ async function openRouterFree(baseURL: string): Promise<ModelProviderConfig[]> {
     .filter(m => (m.architecture?.modality ?? "->text").split("->")[1] === "text" && !NON_CHAT.test(m.id))
     .map(m => {
       const maxOut = m.top_provider?.max_completion_tokens;
+      const inputModality = (m.architecture?.modality ?? "").split("->")[0] ?? "";
       return {
         modelProvider: "openrouter" as const,
         model: `openrouter:${m.id}`,
         apiModel: m.id,
         label: m.id === "openrouter/free" ? "Free router (auto)" : (m.name ?? m.id).replace(/^[^:]+:\s*/, ""),
         description: m.context_length ? `${Math.round(m.context_length / 1000)}K context · ${m.id}` : m.id,
+        contextK: m.context_length ? Math.round(m.context_length / 1000) : undefined,
+        vision: inputModality.includes("image"),
         free: true,
         discovered: true,
         default: m.id === "openrouter/free" || undefined,
@@ -50,26 +55,79 @@ async function openRouterFree(baseURL: string): Promise<ModelProviderConfig[]> {
     });
 }
 
-/** OpenAI-style GET /models (Groq, Mistral, Ollama). */
+/** OpenAI-style GET /models (OpenAI, DeepSeek, xAI, Groq, Mistral, Ollama, Custom). */
 async function listedModels(credentials: ProviderCredentials): Promise<ModelProviderConfig[]> {
   const { provider, baseURL, apiKey } = credentials;
   if (!baseURL) return [];
-  const { status, body } = await getJSON(`${baseURL}/models`, apiKey ? { Authorization: `Bearer ${apiKey}` } : {});
+  const headers: Record<string, string> = apiKey && apiKey !== "none" && apiKey !== "local" ? { Authorization: `Bearer ${apiKey}` } : {};
+  const { status, body } = await getJSON(`${baseURL.replace(/\/+$/, "")}/models`, headers);
   if (status !== 200 || !Array.isArray(body?.data)) return [];
   const info = PROVIDERS[provider];
   return (body.data as { id: string; active?: boolean }[])
     .filter(m => typeof m.id === "string" && m.active !== false && !NON_CHAT.test(m.id))
+    // OpenAI lists many internal/fine-tune/dated snapshot ids; keep main chat models.
+    .filter(m => provider !== "openai" || /^(gpt-|o\d|chatgpt-)/i.test(m.id))
     // Mistral lists every dated snapshot; the "-latest" aliases are the stable choices.
     .filter(m => provider !== "mistral" || m.id.endsWith("-latest"))
+    .slice(0, 60)
     .map(m => ({
       modelProvider: provider,
-      model: `${provider}:${m.id}`,
+      model: modelRef(provider, m.id),
       apiModel: m.id,
       label: m.id,
-      description: provider === "ollama" ? "Runs on your Ollama server" : undefined,
+      description: provider === "ollama" ? "Runs locally on Ollama" : provider === "custom" ? "Custom endpoint model" : undefined,
       free: info.pricing !== "paid",
       discovered: true,
       maxTokens: info.maxTokens,
+    }));
+}
+
+/** Anthropic GET /v1/models discovery. */
+async function listedAnthropicModels(credentials: ProviderCredentials): Promise<ModelProviderConfig[]> {
+  const client = new Anthropic({
+    apiKey: credentials.apiKey,
+    baseURL: credentials.baseURL || undefined,
+  });
+  const page = await client.models.list({ limit: 50 });
+  return (page.data ?? [])
+    .filter(m => typeof m.id === "string" && m.id.startsWith("claude"))
+    .map(m => ({
+      modelProvider: "claude" as const,
+      model: m.id,
+      apiModel: m.id,
+      label: m.display_name || m.id,
+      vision: true,
+      reasoning: true,
+      discovered: true,
+      maxTokens: PROVIDERS.claude.maxTokens,
+    }));
+}
+
+/** Google Gemini GET /v1beta/models discovery. */
+async function listedGeminiModels(credentials: ProviderCredentials): Promise<ModelProviderConfig[]> {
+  const base = (credentials.baseURL ?? "https://generativelanguage.googleapis.com").replace(/\/+$/, "");
+  const { status, body } = await getJSON(`${base}/v1beta/models?pageSize=100`, {
+    "x-goog-api-key": credentials.apiKey ?? "",
+  });
+  if (status !== 200 || !Array.isArray(body?.models)) return [];
+  return (body.models as Array<{ name?: string; displayName?: string; supportedGenerationMethods?: string[]; inputTokenLimit?: number; outputTokenLimit?: number }>)
+    .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
+    .map(m => {
+      const apiId = (m.name ?? "").replace(/^models\//, "");
+      return { raw: m, apiId };
+    })
+    .filter(({ apiId }) => /^(gemini|gemma)/i.test(apiId) && !NON_CHAT.test(apiId))
+    .slice(0, 40)
+    .map(({ raw, apiId }) => ({
+      modelProvider: "gemini" as const,
+      model: apiId,
+      apiModel: apiId,
+      label: raw.displayName || apiId,
+      contextK: raw.inputTokenLimit ? Math.round(raw.inputTokenLimit / 1000) : undefined,
+      maxTokens: raw.outputTokenLimit ? Math.min(raw.outputTokenLimit, 65536) : PROVIDERS.gemini.maxTokens,
+      free: /flash|hydrogen|gemma/i.test(apiId),
+      vision: /gemini|gemma-4/i.test(apiId),
+      discovered: true,
     }));
 }
 
@@ -79,12 +137,21 @@ export async function discoverModels(provider: ModelProvider, credentials?: Prov
   if (!info.discovery) return [];
   const baseURL = credentials?.baseURL ?? serverBaseURL(provider) ?? "";
   // OpenRouter's list is public, so it doesn't depend on whose key is used.
-  const cacheKey = info.discovery === "openrouter-free" ? `openrouter|${baseURL}` : credentials ? `${provider}|${keyTag(credentials)}|${baseURL}` : "";
+  const cacheKey =
+    info.discovery === "openrouter-free"
+      ? `openrouter|${baseURL}`
+      : credentials
+        ? `${provider}|${keyTag(credentials)}|${baseURL}`
+        : "";
   if (!cacheKey) return [];
   const hit = cache.get(cacheKey);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.models;
   try {
-    const models = info.discovery === "openrouter-free" ? await openRouterFree(baseURL) : await listedModels(credentials!);
+    let models: ModelProviderConfig[];
+    if (info.discovery === "openrouter-free") models = await openRouterFree(baseURL);
+    else if (info.api === "anthropic") models = await listedAnthropicModels(credentials!);
+    else if (info.api === "gemini") models = await listedGeminiModels(credentials!);
+    else models = await listedModels(credentials!);
     cache.set(cacheKey, { at: Date.now(), models });
     return models;
   } catch (error) {
@@ -106,16 +173,33 @@ export async function verifyKey(credentials: ProviderCredentials): Promise<KeyCh
   const rejected: KeyCheck = { ok: false, message: `${label} rejected this key. Check that it was copied completely.` };
   try {
     switch (PROVIDERS[provider].api) {
-      case "anthropic":
-        await new Anthropic({ apiKey }).models.list({ limit: 1 });
-        return { ok: true, message: `${label} key works.` };
-      case "openai":
-        await new OpenAI({ apiKey, baseURL }).models.list();
-        return { ok: true, message: `${label} key works.` };
+      case "anthropic": {
+        const models = await listedAnthropicModels(credentials);
+        return { ok: true, message: `${label} key works.`, models };
+      }
+      case "openai": {
+        const client = new OpenAI({ apiKey, baseURL });
+        const page = await client.models.list();
+        const models: ModelProviderConfig[] = (page.data ?? [])
+          .filter(m => typeof m.id === "string" && /^(gpt-|o\d|chatgpt-)/i.test(m.id) && !NON_CHAT.test(m.id))
+          .slice(0, 50)
+          .map(m => ({
+            modelProvider: "openai",
+            model: m.id,
+            apiModel: m.id,
+            label: m.id,
+            vision: true,
+            discovered: true,
+            maxTokens: PROVIDERS.openai.maxTokens,
+          }));
+        return { ok: true, message: `${label} key works.`, models };
+      }
       case "gemini": {
-        const base = baseURL ?? "https://generativelanguage.googleapis.com";
+        const base = (baseURL ?? "https://generativelanguage.googleapis.com").replace(/\/+$/, "");
         const { status } = await getJSON(`${base}/v1beta/models?pageSize=1`, { "x-goog-api-key": apiKey ?? "" });
-        return status === 200 ? { ok: true, message: "Google AI Studio key works." } : rejected;
+        if (status !== 200) return rejected;
+        const models = await discoverModels("gemini", credentials);
+        return { ok: true, message: "Google AI Studio key works.", models };
       }
       default: {
         if (provider === "openrouter") {
@@ -123,11 +207,17 @@ export async function verifyKey(credentials: ProviderCredentials): Promise<KeyCh
           if (status !== 200) return rejected;
           return { ok: true, message: "OpenRouter key works.", models: await discoverModels("openrouter", credentials) };
         }
-        const { status } = await getJSON(`${baseURL}/models`, { Authorization: `Bearer ${apiKey}` });
+        const headers: Record<string, string> = apiKey && apiKey !== "none" ? { Authorization: `Bearer ${apiKey}` } : {};
+        const { status } = await getJSON(`${(baseURL ?? "").replace(/\/+$/, "")}/models`, headers);
         if (status === 401 || status === 403) return rejected;
-        if (status !== 200) return { ok: true, message: `Saved. ${label} didn't confirm the key (HTTP ${status}); it will be checked on your first message.` };
+        if (status !== 200) {
+          return {
+            ok: true,
+            message: `Saved. ${label} didn't return a model list (HTTP ${status}); it will be verified on your first message.`,
+          };
+        }
         const models = await discoverModels(provider, credentials);
-        return { ok: true, message: `${label} key works.`, models };
+        return { ok: true, message: `${label} connected.`, models };
       }
     }
   } catch (error) {
