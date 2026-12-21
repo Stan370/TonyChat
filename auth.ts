@@ -1,4 +1,4 @@
-import NextAuth from "next-auth";
+import NextAuth, { type NextAuthConfig } from "next-auth";
 import Google from "next-auth/providers/google";
 import GitHub from "next-auth/providers/github";
 import { DrizzleAdapter } from "@auth/drizzle-adapter";
@@ -32,64 +32,68 @@ export function isAuthConfigured(): boolean {
   return getConfiguredOAuthProviders().length > 0;
 }
 
-const providers: Provider[] = [];
-const google = googleCredentials();
-if (google) {
-  providers.push(
-    Google({
-      clientId: google.clientId,
-      clientSecret: google.clientSecret,
-    }),
-  );
-}
-const github = githubCredentials();
-if (github) {
-  providers.push(
-    GitHub({
-      clientId: github.clientId,
-      clientSecret: github.clientSecret,
-    }),
-  );
+function buildAuthConfig(): NextAuthConfig {
+  const providers: Provider[] = [];
+  const google = googleCredentials();
+  if (google) {
+    providers.push(
+      Google({
+        clientId: google.clientId,
+        clientSecret: google.clientSecret,
+      }),
+    );
+  }
+  const github = githubCredentials();
+  if (github) {
+    providers.push(
+      GitHub({
+        clientId: github.clientId,
+        clientSecret: github.clientSecret,
+      }),
+    );
+  }
+
+  const db = getDb();
+
+  return {
+    trustHost: true,
+    secret:
+      process.env.AUTH_SECRET ||
+      process.env.NEXTAUTH_SECRET ||
+      (process.env.NODE_ENV === "production" ? undefined : "tonychat-local-dev-secret-change-in-prod"),
+    ...(db
+      ? {
+          adapter: DrizzleAdapter(db, {
+            usersTable: users,
+            accountsTable: accounts,
+            sessionsTable: sessions,
+            verificationTokensTable: verificationTokens,
+          }),
+        }
+      : {}),
+    session: { strategy: "jwt" },
+    providers,
+    pages: {
+      signIn: "/account",
+      error: "/account",
+    },
+    callbacks: {
+      jwt({ token, user }) {
+        if (user?.id) {
+          token.uid = user.id;
+        }
+        return token;
+      },
+      session({ session, token }) {
+        if (session.user) {
+          session.user.id = String(token.uid ?? token.sub ?? "");
+        }
+        return session;
+      },
+    },
+  };
 }
 
-const db = getDb();
-
-export const { handlers, auth, signIn, signOut } = NextAuth({
-  trustHost: true,
-  secret:
-    process.env.AUTH_SECRET ||
-    process.env.NEXTAUTH_SECRET ||
-    (process.env.NODE_ENV === "production" ? undefined : "tonychat-local-dev-secret-change-in-prod"),
-  ...(db
-    ? {
-        adapter: DrizzleAdapter(db, {
-          usersTable: users,
-          accountsTable: accounts,
-          sessionsTable: sessions,
-          verificationTokensTable: verificationTokens,
-        }),
-      }
-    : {}),
-  session: { strategy: "jwt" },
-  providers,
-  pages: {
-    signIn: "/account",
-    error: "/account",
-  },
-  callbacks: {
-    jwt({ token, user }) {
-      if (user?.id) {
-        token.uid = user.id;
-      }
-      return token;
-    },
-    session({ session, token }) {
-      if (session.user) {
-        session.user.id = String(token.uid ?? token.sub ?? "");
-      }
-      return session;
-    },
-  },
-});
+export const { handlers, auth, signIn, signOut } = NextAuth(() => buildAuthConfig());
 
 export { isDatabaseConfigured };
