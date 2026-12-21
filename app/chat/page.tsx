@@ -21,10 +21,10 @@ import {
   getConversation,
   getDefaultAgent,
   getProviderKeys,
-  getSavedModel,
   listConversations,
   loadMessages,
   markAgentUsed,
+  markServerProviderUnavailableInSession,
   providerHeaders,
   refreshServerCatalog,
   saveMessages,
@@ -38,11 +38,12 @@ import {
   useConversations,
   useFavorites,
   useModelCatalog,
+  useSavedModel,
 } from "@/lib/agentStore";
 import { collectArtifacts } from "@/lib/artifacts";
 import { streamChatDirect } from "@/lib/browserDirect";
 import { copyText, downloadText, slugify } from "@/lib/clipboard";
-import { findModel, pickAvailableModel, resolveModel } from "@/lib/modelConfig";
+import { findModel, pickAvailableModel, pickProviderDefaultModel, resolveModel } from "@/lib/modelConfig";
 import { PROVIDERS, type ModelProvider } from "@/lib/providers";
 import { Agent, Attachment, ChatMessage, MODEL_PROVIDERS } from "@/lib/types";
 
@@ -68,7 +69,8 @@ function ChatApp() {
   const agentParam = params.get("agent");
 
   const catalog = useModelCatalog();
-  const { availability, loaded: availabilityLoaded, extraModels } = catalog;
+  const { availability, userAvailability, loaded: availabilityLoaded, extraModels } = catalog;
+  const savedModel = useSavedModel();
   const conversations = useConversations();
   const agents = useAgents();
   const favorites = useFavorites();
@@ -158,10 +160,14 @@ function ChatApp() {
     setReady(true);
   }, [conversationParam, agentParam, router]);
 
-  // Explicit choice for this chat > agent recommendation > last choice > any configured provider.
+  // Explicit choice for this chat > user's BYOK providers (agent rec > saved > default) > server providers.
   const modelId = useMemo(
-    () => pickAvailableModel([conversationModel, agent.model, ready ? getSavedModel() : undefined], availability, extraModels).model,
-    [conversationModel, agent, availability, ready, extraModels],
+    () =>
+      pickAvailableModel([agent.model, ready ? savedModel : undefined], availability, extraModels, {
+        explicitModel: conversationModel,
+        userAvailability: ready ? userAvailability : null,
+      }).model,
+    [conversationModel, agent.model, savedModel, availability, userAvailability, ready, extraModels],
   );
 
   const handleModelChange = (model: string) => {
@@ -236,6 +242,9 @@ function ChatApp() {
       });
       if (!response.ok || !response.body) {
         const data = await response.json().catch(() => null);
+        if (data?.serverKeyUnavailable && (data?.provider || provider)) {
+          markServerProviderUnavailableInSession((data.provider ?? provider) as ModelProvider);
+        }
         if (response.status === 503 || response.status === 401) {
           refreshServerCatalog();
         }
@@ -640,10 +649,7 @@ function ChatApp() {
           initialProvider={quickKeyProvider}
           onClose={() => setQuickKeyProvider(null)}
           onConnected={(connectedProvider, discovered) => {
-            const first =
-              discovered?.[0]?.model ??
-              catalog.models.find(m => m.modelProvider === connectedProvider && m.default)?.model ??
-              catalog.models.find(m => m.modelProvider === connectedProvider)?.model;
+            const first = pickProviderDefaultModel(connectedProvider, discovered, extraModels)?.model;
             if (first) handleModelChange(first);
             setToast(`Connected ${PROVIDERS[connectedProvider].label}`);
           }}

@@ -267,11 +267,25 @@ export function toChatError(error: unknown, provider: ModelProvider, model: stri
       }
       return new ChatError(`${label} rejected your API key. Update your key in Settings.`, 401);
     case 402:
+      if (!byok) {
+        markServerProviderUnhealthy(provider);
+        return new ChatError(
+          `This server's ${label} key is out of credit. Add your own API key in Settings (free providers like Google Gemini, OpenRouter, or Groq take ~1 min) to keep chatting.`,
+          503,
+        );
+      }
       return new ChatError(`${label} says the account is out of credit: ${detail}`, 402);
     case 404:
       return new ChatError(`Model "${model}" isn't available on ${label} right now. Pick another model.`, 404);
     case 413:
     case 429:
+      if (!byok && /insufficient_quota|exceeded your current quota|billing|check your plan|account.*deactivated/i.test(detail)) {
+        markServerProviderUnhealthy(provider);
+        return new ChatError(
+          `This server's ${label} key has no remaining quota. Add your own API key in Settings (free providers like Google Gemini, OpenRouter, or Groq take ~1 min) to keep chatting.`,
+          503,
+        );
+      }
       return new ChatError(
         freeTier
           ? `${label}'s free-tier rate limit was reached. Wait a moment or switch to another model. (${detail})`
@@ -279,6 +293,13 @@ export function toChatError(error: unknown, provider: ModelProvider, model: stri
         429,
       );
     case 400:
+      if (!byok && /API_KEY_INVALID|API key not valid|invalid[_ ]api[_ ]key/i.test(detail)) {
+        markServerProviderUnhealthy(provider);
+        return new ChatError(
+          `This server's ${label} key is invalid. Add your own API key in Settings to keep chatting.`,
+          503,
+        );
+      }
       return new ChatError(`${label} rejected the request: ${detail}`, 400);
     default:
       return new ChatError(`The ${label} request failed: ${detail}`, 502);

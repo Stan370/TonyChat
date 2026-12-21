@@ -53,7 +53,7 @@ export function serverKey(provider: ModelProvider): string | undefined {
 
 /** Base URL from the server environment, falling back to the provider default. */
 export function serverBaseURL(provider: ModelProvider): string | undefined {
-  if (provider === "openai") return env("OPENAI_PROXY_URL") ?? env("OPENAI_BASE_URL");
+  if (provider === "openai") return env("OPENAI_PROXY_URL") ?? env("OPENAI_BASE_URL") ?? PROVIDERS.openai.baseURL;
   return env(PROVIDERS[provider].envBaseUrl) ?? PROVIDERS[provider].baseURL;
 }
 

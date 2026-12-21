@@ -44,7 +44,7 @@ export default function SettingsPage() {
   const keys = useProviderKeys();
   const storageMode = useKeyStorageMode();
   const conversations = useConversations();
-  const { serverAvailability, availability } = useModelCatalog();
+  const { serverAvailability, userAvailability, availability } = useModelCatalog();
   const [theme, setTheme] = useState<Theme>("system");
   const [hash, setHash] = useState("");
   const [showTrust, setShowTrust] = useState(false);
@@ -72,7 +72,8 @@ export default function SettingsPage() {
     section?.querySelector("input")?.focus({ preventScroll: true });
   }, [hash]);
 
-  const usable = availability ? MODEL_PROVIDERS.filter(p => availability[p]) : [];
+  const userUsable = MODEL_PROVIDERS.filter(p => userAvailability[p]);
+  const serverOnlyUsable = availability ? MODEL_PROVIDERS.filter(p => Boolean(serverAvailability?.[p]) && !userAvailability[p]) : [];
   const keyCount = Object.keys(keys).length;
 
   const handleExport = () => {
@@ -173,11 +174,22 @@ export default function SettingsPage() {
           </p>
 
           <div className="mt-3 rounded-2xl border border-line bg-surface px-4 py-3 text-sm">
-            {availability === null ? (
+            {availability === null && userUsable.length === 0 ? (
               <span className="text-muted">Checking which providers are ready…</span>
-            ) : usable.length ? (
+            ) : userUsable.length > 0 ? (
               <span>
-                Ready to chat with: <b>{usable.map(p => PROVIDERS[p].label).join(", ")}</b>.{" "}
+                Ready to chat with your keys: <b>{userUsable.map(p => PROVIDERS[p].label).join(", ")}</b>
+                {serverOnlyUsable.length > 0 && (
+                  <span className="text-muted"> (server also provides {serverOnlyUsable.map(p => PROVIDERS[p].label).join(", ")})</span>
+                )}
+                .{" "}
+                <Link href="/" className="font-medium text-accent hover:underline">
+                  Start a chat
+                </Link>
+              </span>
+            ) : serverOnlyUsable.length > 0 ? (
+              <span>
+                Ready on this server: <b>{serverOnlyUsable.map(p => PROVIDERS[p].label).join(", ")}</b>.{" "}
                 <Link href="/" className="font-medium text-accent hover:underline">
                   Start a chat
                 </Link>

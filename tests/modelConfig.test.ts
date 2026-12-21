@@ -6,6 +6,7 @@ import {
   modelLabel,
   parseModelRef,
   pickAvailableModel,
+  pickProviderDefaultModel,
   resolveModel,
 } from "@/lib/modelConfig";
 import { MODEL_PROVIDERS } from "@/lib/providers";
@@ -84,5 +85,61 @@ describe("modelConfig", () => {
     const picked = pickAvailableModel(["gpt-6.2-sol"], avail, [], { freeOnly: true });
     expect(picked.modelProvider).toBe("gemini");
     expect(picked.free).toBe(true);
+  });
+
+  it("prioritizes the user's own BYOK provider (e.g. Gemini) over server-provided OpenAI in Auto mode", () => {
+    const avail = availabilityWith(["openai", "gemini"]);
+    const userAvail = availabilityWith(["gemini"]);
+
+    // Default assistant (no agent.model) with no saved model -> picks user's Gemini, not server OpenAI.
+    const autoDefault = pickAvailableModel([undefined, undefined], avail, [], { userAvailability: userAvail });
+    expect(autoDefault.modelProvider).toBe("gemini");
+
+    // Stale saved GPT model from earlier session -> still switches to user's Gemini.
+    const staleSaved = pickAvailableModel([undefined, "gpt-6.2-sol"], avail, [], { userAvailability: userAvail });
+    expect(staleSaved.modelProvider).toBe("gemini");
+
+    // Agent recommending GPT -> still prefers user's own Gemini BYOK key in Auto mode.
+    const gptAgent = pickAvailableModel(["gpt-6.2-sol", undefined], avail, [], { userAvailability: userAvail });
+    expect(gptAgent.modelProvider).toBe("gemini");
+
+    // Explicit per-chat selection still honors an available model, and falls back to BYOK if unavailable.
+    const explicit = pickAvailableModel([undefined, undefined], avail, [], {
+      explicitModel: "gpt-6.2-sol",
+      userAvailability: userAvail,
+    });
+    expect(explicit.model).toBe("gpt-6.2-sol");
+
+    const explicitUnavailable = pickAvailableModel([undefined, undefined], avail, [], {
+      explicitModel: "claude-opus-5-5",
+      userAvailability: userAvail,
+    });
+    expect(explicitUnavailable.modelProvider).toBe("gemini");
+  });
+
+  it("picks sensible provider defaults from live discovered models", () => {
+    // OpenRouter: prefers openrouter/free over arbitrary first entry.
+    const orDefault = pickProviderDefaultModel("openrouter", [
+      { modelProvider: "openrouter", model: "openrouter:vendor/random:free", apiModel: "vendor/random:free", label: "Random", free: true, discovered: true },
+      { modelProvider: "openrouter", model: "openrouter:openrouter/free", apiModel: "openrouter/free", label: "Free router (auto)", free: true, default: true, discovered: true },
+    ]);
+    expect(orDefault?.model).toBe("openrouter:openrouter/free");
+
+    // Gemini: picks built-in default when present in discovered list.
+    const gemBuiltin = pickProviderDefaultModel("gemini", [
+      { modelProvider: "gemini", model: "gemma-4", apiModel: "gemma-4", label: "Gemma 4", discovered: true },
+      { modelProvider: "gemini", model: "gemini-4-hydrogen", apiModel: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", discovered: true },
+    ]);
+    expect(gemBuiltin?.model).toBe("gemini-4-hydrogen");
+
+    // Gemini: picks a general Gemini flash model when live API returns ids outside the static catalog.
+    const gemLive = pickProviderDefaultModel("gemini", [
+      { modelProvider: "gemini", model: "gemma-3-27b-it", apiModel: "gemma-3-27b-it", label: "Gemma 3", discovered: true },
+      { modelProvider: "gemini", model: "gemini-2.5-flash", apiModel: "gemini-2.5-flash", label: "Gemini 2.5 Flash", discovered: true },
+    ]);
+    expect(gemLive?.model).toBe("gemini-2.5-flash");
+
+    // Empty discovery falls back to catalog default.
+    expect(pickProviderDefaultModel("gemini", [])?.model).toBe("gemini-4-hydrogen");
   });
 });

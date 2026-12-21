@@ -23,5 +23,6 @@ export {
   getModelConfig,
   resolveModel,
   pickAvailableModel,
+  pickProviderDefaultModel,
   inferProvider
 } from "@/lib/modelConfig";

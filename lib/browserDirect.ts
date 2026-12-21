@@ -55,7 +55,7 @@ export async function verifyKeyDirect(creds: DirectCredentials): Promise<DirectV
         .filter((m: any) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
         .map((m: any) => ({ raw: m, apiId: String(m.name ?? "").replace(/^models\//, "") }))
         .filter(({ apiId }: { apiId: string }) => /^(gemini|gemma)/i.test(apiId) && !NON_CHAT.test(apiId))
-        .slice(0, 40)
+        .slice(0, 80)
         .map(({ raw, apiId }: { raw: any; apiId: string }) => ({
           modelProvider: "gemini" as const,
           model: apiId,

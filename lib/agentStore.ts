@@ -5,7 +5,7 @@
 // TonyChat works with zero database.
 import { useEffect, useMemo, useState } from "react";
 import { BUILTIN_AGENTS, DEFAULT_AGENT_ID, LEGACY_AGENT_IDS, getBuiltinAgent } from "@/lib/agents";
-import { allModelConfigs, modelRef } from "@/lib/modelConfig";
+import { allModelConfigs, modelRef, resolveModel } from "@/lib/modelConfig";
 import { MODEL_PROVIDERS, PROVIDERS, type ModelProvider } from "@/lib/providers";
 import type { SyncSnapshot } from "@/lib/syncMerge";
 import type { Agent, Attachment, ChatMessage, Conversation, ModelProviderConfig, ProviderAvailability } from "@/lib/types";
@@ -216,11 +216,21 @@ export function markAgentUsed(id: string) {
 // ---- Model preference ---------------------------------------------------------
 
 export function getSavedModel(): string | undefined {
-  return read<string | undefined>(KEYS.selectedModel, undefined);
+  const saved = read<string | undefined>(KEYS.selectedModel, undefined);
+  return saved && saved.trim() ? saved : undefined;
+}
+
+export function useSavedModel(): string | undefined {
+  return useStoreValue(getSavedModel, undefined);
 }
 
 export function saveModel(model: string) {
-  write(KEYS.selectedModel, model, { silent: true });
+  if (!model.trim()) {
+    if (typeof window !== "undefined") window.localStorage.removeItem(KEYS.selectedModel);
+    notify();
+    return;
+  }
+  write(KEYS.selectedModel, model);
 }
 
 // ---- Conversations --------------------------------------------------------------
@@ -581,8 +591,15 @@ export function useProviderKeys(): ProviderKeys {
 export function setProviderKey(provider: ModelProvider, entry: ProviderKeyEntry | null) {
   const mode = getKeyStorageMode();
   const keys = { ...getProviderKeys() };
-  if (entry) keys[provider] = entry;
-  else delete keys[provider];
+  if (entry) {
+    keys[provider] = entry;
+  } else {
+    delete keys[provider];
+    const saved = getSavedModel();
+    if (saved && resolveModel(saved)?.config.modelProvider === provider && typeof window !== "undefined") {
+      window.localStorage.removeItem(KEYS.selectedModel);
+    }
+  }
   if (typeof window !== "undefined") {
     const otherStore = mode === "session" ? window.localStorage : window.sessionStorage;
     otherStore.removeItem(KEYS.providerKeys);
@@ -629,6 +646,8 @@ export interface ModelCatalog {
   extraModels: ModelProviderConfig[];
   /** Providers usable now: configured on the server, or with the visitor's own key/endpoint. Null until loaded. */
   availability: ProviderAvailability | null;
+  /** Providers configured with the visitor's own BYOK key/endpoint in this browser. */
+  userAvailability: ProviderAvailability;
   /** Providers configured on the server. */
   serverAvailability: ProviderAvailability | null;
   loaded: boolean;
@@ -641,15 +660,22 @@ interface ServerCatalog {
 
 let serverCatalogCache: Promise<ServerCatalog | null> | null = null;
 const serverCatalogListeners = new Set<() => void>();
+const sessionUnhealthyServerProviders = new Set<ModelProvider>();
 
 function loadServerCatalog(force = false): Promise<ServerCatalog | null> {
   if (force || !serverCatalogCache) {
-    serverCatalogCache = fetch("/api/models", { cache: force ? "no-store" : "default" })
+    serverCatalogCache = fetch("/api/models", { cache: "no-store" })
       .then(res => (res.ok ? res.json() : null))
       .then(data => (data?.providers ? { providers: data.providers, models: Array.isArray(data.models) ? data.models : [] } : null))
       .catch(() => null);
   }
   return serverCatalogCache;
+}
+
+/** Remember in this browser session that a server-backed provider key failed (survives multi-isolate edge deployments). */
+export function markServerProviderUnavailableInSession(provider: ModelProvider) {
+  sessionUnhealthyServerProviders.add(provider);
+  serverCatalogListeners.forEach(fn => fn());
 }
 
 /** Force re-fetching /api/models (e.g. after a server-side key fails health check). */
@@ -661,13 +687,17 @@ export function refreshServerCatalog() {
 
 export function useModelCatalog(): ModelCatalog {
   const keys = useProviderKeys();
-  const [server, setServer] = useState<{ data: ServerCatalog | null; loaded: boolean }>({ data: null, loaded: false });
+  const [server, setServer] = useState<{ data: ServerCatalog | null; loaded: boolean; version: number }>({
+    data: null,
+    loaded: false,
+    version: 0,
+  });
 
   useEffect(() => {
     let cancelled = false;
     const sync = () => {
       loadServerCatalog().then(data => {
-        if (!cancelled) setServer({ data, loaded: true });
+        if (!cancelled) setServer(prev => ({ data, loaded: true, version: prev.version + 1 }));
       });
     };
     sync();
@@ -711,14 +741,23 @@ export function useModelCatalog(): ModelCatalog {
       }
     }
 
-    const serverAvailability = server.data?.providers ?? null;
-    const availability = server.loaded
+    const userAvailability = Object.fromEntries(
+      MODEL_PROVIDERS.map(p => [p, isProviderEntryConfigured(p, keys[p])]),
+    ) as ProviderAvailability;
+
+    const serverAvailability = server.data?.providers
       ? (Object.fromEntries(
-          MODEL_PROVIDERS.map(p => [p, Boolean(serverAvailability?.[p]) || isProviderEntryConfigured(p, keys[p])]),
+          MODEL_PROVIDERS.map(p => [p, Boolean(server.data?.providers[p]) && !sessionUnhealthyServerProviders.has(p)]),
         ) as ProviderAvailability)
       : null;
 
-    return { models: [...allModelConfigs, ...extraModels], extraModels, availability, serverAvailability, loaded: server.loaded };
+    const availability = server.loaded
+      ? (Object.fromEntries(
+          MODEL_PROVIDERS.map(p => [p, Boolean(serverAvailability?.[p]) || userAvailability[p]]),
+        ) as ProviderAvailability)
+      : null;
+
+    return { models: [...allModelConfigs, ...extraModels], extraModels, availability, userAvailability, serverAvailability, loaded: server.loaded };
   }, [keys, server]);
 }
 

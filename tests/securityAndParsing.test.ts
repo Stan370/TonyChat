@@ -1,7 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { collectArtifacts } from "@/lib/artifacts";
 import { normalizeChatMessages, toAnthropicMessages, toGeminiContents, toOpenAIMessages } from "@/lib/messageFormat";
-import { _resetServerHealth, getServerAvailability, markServerProviderUnhealthy, validateSafeProxyBaseURL } from "@/lib/server/providerAuth";
+import { toChatError } from "@/lib/server/chatProviders";
+import { _resetDiscoveryCache, discoverModels } from "@/lib/server/discovery";
+import {
+  _resetServerHealth,
+  credentialsFor,
+  getServerAvailability,
+  markServerProviderUnhealthy,
+  serverBaseURL,
+  validateSafeProxyBaseURL,
+} from "@/lib/server/providerAuth";
 import { _resetRateLimits, checkRateLimit } from "@/lib/server/rateLimit";
 import { splitThinking, stripThinking } from "@/lib/thinking";
 
@@ -36,6 +45,83 @@ describe("server health circuit breaker", () => {
     } finally {
       if (prev === undefined) delete process.env.OPENAI_API_KEY;
       else process.env.OPENAI_API_KEY = prev;
+      _resetServerHealth();
+    }
+  });
+
+  it("defaults serverBaseURL('openai') to OpenAI API and marks invalid server keys unhealthy on discovery", async () => {
+    _resetServerHealth();
+    _resetDiscoveryCache();
+    const prevKey = process.env.OPENAI_API_KEY;
+    const prevBase = process.env.OPENAI_BASE_URL;
+    const prevProxy = process.env.OPENAI_PROXY_URL;
+    process.env.OPENAI_API_KEY = "sk-test-revoked";
+    delete process.env.OPENAI_BASE_URL;
+    delete process.env.OPENAI_PROXY_URL;
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ error: { message: "Incorrect API key provided" } }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    try {
+      expect(serverBaseURL("openai")).toBe("https://api.openai.com/v1");
+      const creds = credentialsFor("openai");
+      expect(creds?.baseURL).toBe("https://api.openai.com/v1");
+      expect(creds?.byok).toBe(false);
+
+      const models = await discoverModels("openai", creds);
+      expect(models).toEqual([]);
+      expect(getServerAvailability().openai).toBe(false);
+    } finally {
+      fetchSpy.mockRestore();
+      if (prevKey === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = prevKey;
+      if (prevBase !== undefined) process.env.OPENAI_BASE_URL = prevBase;
+      if (prevProxy !== undefined) process.env.OPENAI_PROXY_URL = prevProxy;
+      _resetServerHealth();
+      _resetDiscoveryCache();
+    }
+  });
+
+  it("does not mark server provider unhealthy when a visitor's BYOK key fails discovery", async () => {
+    _resetServerHealth();
+    _resetDiscoveryCache();
+    const prevKey = process.env.OPENAI_API_KEY;
+    process.env.OPENAI_API_KEY = "sk-server-valid";
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ error: { message: "Invalid key" } }), { status: 401 }),
+    );
+
+    try {
+      const byokCreds = { provider: "openai" as const, apiKey: "sk-bad-user", baseURL: "https://api.openai.com/v1", byok: true };
+      await discoverModels("openai", byokCreds);
+      expect(getServerAvailability().openai).toBe(true);
+    } finally {
+      fetchSpy.mockRestore();
+      if (prevKey === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = prevKey;
+      _resetServerHealth();
+      _resetDiscoveryCache();
+    }
+  });
+
+  it("marks server provider unhealthy when chat fails with insufficient_quota or 402", () => {
+    _resetServerHealth();
+    const prevKey = process.env.OPENAI_API_KEY;
+    process.env.OPENAI_API_KEY = "sk-server-no-credit";
+    try {
+      expect(getServerAvailability().openai).toBe(true);
+      const err = Object.assign(new Error("You exceeded your current quota, please check your plan and billing details."), { status: 429 });
+      const chatErr = toChatError(err, "openai", "gpt-6.2-sol", false);
+      expect(chatErr.status).toBe(503);
+      expect(getServerAvailability().openai).toBe(false);
+    } finally {
+      if (prevKey === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = prevKey;
       _resetServerHealth();
     }
   });

@@ -13,7 +13,6 @@ export const dynamic = "force-dynamic";
  *           models for server-configured providers) }
  */
 export async function GET() {
-  const providers = getServerAvailability();
   const lists = await Promise.all(
     MODEL_PROVIDERS.filter(p => PROVIDERS[p].discovery).map(provider => {
       const credentials = credentialsFor(provider);
@@ -22,9 +21,11 @@ export async function GET() {
       return discoverModels(provider, credentials);
     }),
   );
+  // Compute server availability AFTER probing so broken/rejected server keys are excluded.
+  const providers = getServerAvailability();
   return Response.json(
     { providers, models: lists.flat() },
-    { headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600" } },
+    { headers: { "Cache-Control": "no-store" } },
   );
 }
 

@@ -101,7 +101,7 @@ function AccountContent() {
     const res = await updateProfile({ name, bio, preferredModel });
     setSaving(false);
     if (res.ok) {
-      if (preferredModel) saveModel(preferredModel);
+      saveModel(preferredModel);
       setSaveMsg({ kind: "ok", text: "Profile updated." });
     } else {
       setSaveMsg({ kind: "error", text: res.message || "Could not update profile." });

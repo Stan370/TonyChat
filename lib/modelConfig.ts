@@ -519,19 +519,121 @@ export function resolveModel(
 }
 
 /**
- * Pick the model to use: the first preferred reference whose provider is
- * available, otherwise the default model of the first available provider.
+ * Pick the best default model for a specific provider, preferring verified
+ * discovered models when available so newly connected keys pick a model the
+ * account actually supports.
+ */
+export function pickProviderDefaultModel(
+  provider: ModelProvider,
+  discovered?: ModelProviderConfig[],
+  extra: ModelProviderConfig[] = [],
+): ModelProviderConfig | undefined {
+  const discoveredForProvider = (discovered ?? []).filter(m => m.modelProvider === provider);
+  if (discoveredForProvider.length > 0) {
+    const explicitDefault = discoveredForProvider.find(m => m.default);
+    if (explicitDefault) return explicitDefault;
+
+    const discoveredIds = new Set<string>();
+    for (const m of discoveredForProvider) {
+      discoveredIds.add(m.model);
+      discoveredIds.add(apiModelId(m));
+    }
+
+    const builtin = getModelsByProvider(provider);
+    const builtinDefault = builtin.find(m => m.default);
+    if (builtinDefault && (discoveredIds.has(builtinDefault.model) || discoveredIds.has(apiModelId(builtinDefault)))) {
+      return builtinDefault;
+    }
+    const matchingBuiltin = builtin.find(m => discoveredIds.has(m.model) || discoveredIds.has(apiModelId(m)));
+    if (matchingBuiltin) return matchingBuiltin;
+
+    if (provider === "gemini") {
+      return (
+        discoveredForProvider.find(m => {
+          const id = apiModelId(m);
+          return /^gemini-/i.test(id) && /flash|hydrogen/i.test(id) && !/lite|exp|preview|thinking|-\d{3}$/i.test(id);
+        }) ??
+        discoveredForProvider.find(m => /^gemini-.*(flash|hydrogen)/i.test(apiModelId(m))) ??
+        discoveredForProvider.find(m => /^gemini-/i.test(apiModelId(m))) ??
+        discoveredForProvider[0]
+      );
+    }
+    if (provider === "openai") {
+      return (
+        discoveredForProvider.find(m => /^gpt-/i.test(apiModelId(m)) && !/-\d{4}-\d{2}-\d{2}$/.test(apiModelId(m))) ??
+        discoveredForProvider.find(m => /^gpt-/i.test(apiModelId(m))) ??
+        discoveredForProvider[0]
+      );
+    }
+    if (provider === "claude") {
+      return (
+        discoveredForProvider.find(m => /^claude-(sonnet|opus)/i.test(apiModelId(m))) ??
+        discoveredForProvider[0]
+      );
+    }
+    return discoveredForProvider[0];
+  }
+
+  return getDefaultModel(provider, extra);
+}
+
+export interface PickAvailableModelOptions {
+  freeOnly?: boolean;
+  /**
+   * Providers configured with the visitor's own BYOK keys/endpoints.
+   * When at least one BYOK provider is configured, Auto selection prefers
+   * the visitor's own providers over server-provided fallback keys.
+   */
+  userAvailability?: ProviderAvailability | null;
+  /**
+   * Explicit model chosen for the current chat or composer; honored whenever
+   * its provider is available (even if backed by a server key).
+   */
+  explicitModel?: string;
+}
+
+/**
+ * Pick the model to use: an explicit choice if available, otherwise preferring
+ * the visitor's own BYOK providers (matching `preferred` first, then BYOK
+ * default), and finally falling back to any available provider.
  */
 export function pickAvailableModel(
   preferred: (string | undefined)[],
   availability: ProviderAvailability | null,
   extra: ModelProviderConfig[] = [],
-  options?: { freeOnly?: boolean },
+  options?: PickAvailableModelOptions,
 ): ModelProviderConfig {
   const matchesFilter = (cfg: ModelProviderConfig) => !options?.freeOnly || Boolean(cfg.free);
+  const isAvailable = (provider: ModelProvider) => !availability || Boolean(availability[provider]);
+
+  if (options?.explicitModel) {
+    const explicit = resolveModel(options.explicitModel, undefined, extra);
+    if (explicit && matchesFilter(explicit.config) && isAvailable(explicit.config.modelProvider)) {
+      return explicit.config;
+    }
+  }
+
+  const userAvail = options?.userAvailability ?? null;
+  const hasUserProviders = Boolean(userAvail && MODEL_PROVIDERS.some(p => userAvail[p]));
+
+  if (hasUserProviders && userAvail) {
+    for (const ref of preferred) {
+      const resolved = resolveModel(ref, undefined, extra);
+      if (resolved && matchesFilter(resolved.config) && userAvail[resolved.config.modelProvider]) {
+        return resolved.config;
+      }
+    }
+    for (const provider of MODEL_PROVIDERS) {
+      if (!userAvail[provider]) continue;
+      const models = getModelsByProvider(provider, extra).filter(matchesFilter);
+      const fallback = models.find(m => m.default) ?? models[0];
+      if (fallback) return fallback;
+    }
+  }
+
   for (const ref of preferred) {
     const resolved = resolveModel(ref, undefined, extra);
-    if (resolved && matchesFilter(resolved.config) && (!availability || availability[resolved.config.modelProvider])) {
+    if (resolved && matchesFilter(resolved.config) && isAvailable(resolved.config.modelProvider)) {
       return resolved.config;
     }
   }

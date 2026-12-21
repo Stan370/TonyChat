@@ -4,11 +4,27 @@ import OpenAI from "openai";
 import { modelRef } from "@/lib/modelConfig";
 import { PROVIDERS, type ModelProvider } from "@/lib/providers";
 import type { ModelProviderConfig } from "@/lib/types";
-import { keyTag, serverBaseURL, type ProviderCredentials } from "./providerAuth";
+import { keyTag, markServerProviderUnhealthy, serverBaseURL, type ProviderCredentials } from "./providerAuth";
 
 const TTL_MS = 60 * 60 * 1000;
+const HEALTH_TTL_MS = 10 * 60 * 1000;
 const TIMEOUT_MS = 8000;
 const cache = new Map<string, { at: number; models: ModelProviderConfig[] }>();
+const serverKeyVerifiedCache = new Map<string, number>();
+
+export function _resetDiscoveryCache() {
+  cache.clear();
+  serverKeyVerifiedCache.clear();
+}
+
+function isAuthOrBillingFailure(status: number, body?: any): boolean {
+  if (status === 401 || status === 403 || status === 402) return true;
+  if (status === 400) {
+    const text = JSON.stringify(body ?? "");
+    if (/API_KEY_INVALID|API key not valid|invalid[_ ]api[_ ]key/i.test(text)) return true;
+  }
+  return false;
+}
 
 /** Ids that aren't chat models (speech, embeddings, safety classifiers, OCR, images, video). */
 const NON_CHAT =
@@ -29,9 +45,9 @@ async function getJSON(url: string, headers: Record<string, string> = {}): Promi
 }
 
 /** OpenRouter's public model list, filtered to free text-output chat models. */
-async function openRouterFree(baseURL: string): Promise<ModelProviderConfig[]> {
+async function openRouterFree(baseURL: string): Promise<ModelProviderConfig[] | null> {
   const { status, body } = await getJSON(`${baseURL}/models`);
-  if (status !== 200 || !Array.isArray(body?.data)) return [];
+  if (status !== 200 || !Array.isArray(body?.data)) return null;
   const cap = PROVIDERS.openrouter.maxTokens ?? 16000;
   return (body.data as OpenRouterModel[])
     .filter(m => m.id === "openrouter/free" || m.id.endsWith(":free"))
@@ -55,13 +71,34 @@ async function openRouterFree(baseURL: string): Promise<ModelProviderConfig[]> {
     });
 }
 
+/** Verify a server-side OpenRouter key (cached for HEALTH_TTL_MS) so broken keys aren't advertised. */
+async function probeServerOpenRouterKey(baseURL: string, credentials: ProviderCredentials): Promise<void> {
+  const key = `openrouter-key|${baseURL}`;
+  const lastOk = serverKeyVerifiedCache.get(key);
+  if (lastOk && Date.now() - lastOk < HEALTH_TTL_MS) return;
+  const { status, body } = await getJSON(`${baseURL.replace(/\/+$/, "")}/key`, {
+    Authorization: `Bearer ${credentials.apiKey ?? ""}`,
+  });
+  if (isAuthOrBillingFailure(status, body)) {
+    markServerProviderUnhealthy("openrouter");
+    serverKeyVerifiedCache.delete(key);
+  } else if (status === 200) {
+    serverKeyVerifiedCache.set(key, Date.now());
+  }
+}
+
 /** OpenAI-style GET /models (OpenAI, DeepSeek, xAI, Groq, Mistral, Ollama, Custom). */
-async function listedModels(credentials: ProviderCredentials): Promise<ModelProviderConfig[]> {
+async function listedModels(credentials: ProviderCredentials): Promise<ModelProviderConfig[] | null> {
   const { provider, baseURL, apiKey } = credentials;
-  if (!baseURL) return [];
+  const effectiveBase = baseURL ?? serverBaseURL(provider);
+  if (!effectiveBase) return null;
   const headers: Record<string, string> = apiKey && apiKey !== "none" && apiKey !== "local" ? { Authorization: `Bearer ${apiKey}` } : {};
-  const { status, body } = await getJSON(`${baseURL.replace(/\/+$/, "")}/models`, headers);
-  if (status !== 200 || !Array.isArray(body?.data)) return [];
+  const { status, body } = await getJSON(`${effectiveBase.replace(/\/+$/, "")}/models`, headers);
+  if (isAuthOrBillingFailure(status, body)) {
+    if (!credentials.byok) markServerProviderUnhealthy(provider);
+    return null;
+  }
+  if (status !== 200 || !Array.isArray(body?.data)) return null;
   const info = PROVIDERS[provider];
   return (body.data as { id: string; active?: boolean }[])
     .filter(m => typeof m.id === "string" && m.active !== false && !NON_CHAT.test(m.id))
@@ -104,12 +141,16 @@ async function listedAnthropicModels(credentials: ProviderCredentials): Promise<
 }
 
 /** Google Gemini GET /v1beta/models discovery. */
-async function listedGeminiModels(credentials: ProviderCredentials): Promise<ModelProviderConfig[]> {
+async function listedGeminiModels(credentials: ProviderCredentials): Promise<ModelProviderConfig[] | null> {
   const base = (credentials.baseURL ?? "https://generativelanguage.googleapis.com").replace(/\/+$/, "");
   const { status, body } = await getJSON(`${base}/v1beta/models?pageSize=100`, {
     "x-goog-api-key": credentials.apiKey ?? "",
   });
-  if (status !== 200 || !Array.isArray(body?.models)) return [];
+  if (isAuthOrBillingFailure(status, body)) {
+    if (!credentials.byok) markServerProviderUnhealthy("gemini");
+    return null;
+  }
+  if (status !== 200 || !Array.isArray(body?.models)) return null;
   return (body.models as Array<{ name?: string; displayName?: string; supportedGenerationMethods?: string[]; inputTokenLimit?: number; outputTokenLimit?: number }>)
     .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
     .map(m => {
@@ -117,7 +158,7 @@ async function listedGeminiModels(credentials: ProviderCredentials): Promise<Mod
       return { raw: m, apiId };
     })
     .filter(({ apiId }) => /^(gemini|gemma)/i.test(apiId) && !NON_CHAT.test(apiId))
-    .slice(0, 40)
+    .slice(0, 80)
     .map(({ raw, apiId }) => ({
       modelProvider: "gemini" as const,
       model: apiId,
@@ -136,6 +177,16 @@ export async function discoverModels(provider: ModelProvider, credentials?: Prov
   const info = PROVIDERS[provider];
   if (!info.discovery) return [];
   const baseURL = credentials?.baseURL ?? serverBaseURL(provider) ?? "";
+
+  // OpenRouter's free list is public, so check a server OpenRouter key separately.
+  if (info.discovery === "openrouter-free" && credentials && !credentials.byok && baseURL) {
+    try {
+      await probeServerOpenRouterKey(baseURL, credentials);
+    } catch {
+      // Transient network errors shouldn't break listing public free models.
+    }
+  }
+
   // OpenRouter's list is public, so it doesn't depend on whose key is used.
   const cacheKey =
     info.discovery === "openrouter-free"
@@ -147,14 +198,21 @@ export async function discoverModels(provider: ModelProvider, credentials?: Prov
   const hit = cache.get(cacheKey);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.models;
   try {
-    let models: ModelProviderConfig[];
+    let models: ModelProviderConfig[] | null;
     if (info.discovery === "openrouter-free") models = await openRouterFree(baseURL);
     else if (info.api === "anthropic") models = await listedAnthropicModels(credentials!);
     else if (info.api === "gemini") models = await listedGeminiModels(credentials!);
     else models = await listedModels(credentials!);
-    cache.set(cacheKey, { at: Date.now(), models });
-    return models;
+    if (models !== null) {
+      cache.set(cacheKey, { at: Date.now(), models });
+      return models;
+    }
+    return hit?.models ?? [];
   } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (credentials && !credentials.byok && typeof status === "number" && isAuthOrBillingFailure(status)) {
+      markServerProviderUnhealthy(provider);
+    }
     console.warn(`[discovery] ${provider}: ${error instanceof Error ? error.message : error}`);
     return hit?.models ?? [];
   }

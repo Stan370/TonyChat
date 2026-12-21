@@ -106,6 +106,7 @@ export async function handleChat(request: Request, providerHint?: ModelProvider)
     return jsonError(chatError.message, chatError.status, {
       provider: config.modelProvider,
       needsKey: chatError.status === 401 || chatError.status === 503,
+      ...(!credentials.byok && chatError.status === 503 ? { serverKeyUnavailable: true } : {}),
     });
   }
 

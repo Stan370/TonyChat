@@ -6,7 +6,7 @@ import { Check, ChevronDown, ChevronRight, Key, Lock, LogIn, Plus, Search, Shiel
 import PortalPopover from "./ui/PortalPopover";
 import QuickKeyModal from "./settings/QuickKeyModal";
 import { getProviderKeys, shouldUseDirectMode } from "@/lib/agentStore";
-import { findModel, modelRef } from "@/lib/modelConfig";
+import { findModel, modelRef, pickProviderDefaultModel } from "@/lib/modelConfig";
 import { startOpenRouterOAuth } from "@/lib/openrouterOAuth";
 import { MODEL_PROVIDERS, PROVIDERS, PROVIDER_COLORS, type ModelProvider } from "@/lib/providers";
 import type { ModelProviderConfig, ProviderAvailability } from "@/lib/types";
@@ -20,11 +20,18 @@ interface ModelSelectProps {
   value: string;
   onChange: (model: string) => void;
   /** From useModelCatalog(): all known models and which providers are usable. */
-  catalog: { models: ModelProviderConfig[]; availability: ProviderAvailability | null };
+  catalog: {
+    models: ModelProviderConfig[];
+    availability: ProviderAvailability | null;
+    userAvailability?: ProviderAvailability;
+    serverAvailability?: ProviderAvailability | null;
+  };
   /** Adds an "auto" option (value ""), e.g. "Auto (agent's choice)". */
   autoLabel?: string;
   /** Shown on the button when value is "" (defaults to autoLabel). */
   autoHint?: string;
+  /** Model that Auto currently resolves to (shown on the button and Auto option). */
+  autoModel?: ModelProviderConfig;
   align?: "left" | "right";
   direction?: "down" | "up";
   className?: string;
@@ -51,6 +58,7 @@ export default function ModelSelect({
   catalog,
   autoLabel,
   autoHint,
+  autoModel,
   align = "left",
   direction = "down",
   className = "",
@@ -62,23 +70,26 @@ export default function ModelSelect({
   const [expandedLocked, setExpandedLocked] = useState<Record<string, boolean>>({});
   const [connectModal, setConnectModal] = useState<{ provider: ModelProvider; pendingModel?: string } | null>(null);
 
-  const { models, availability } = catalog;
+  const { models, availability, userAvailability, serverAvailability } = catalog;
   const current = value ? findModel(value, models) : undefined;
+  const displayModel = current ?? autoModel;
 
   const readyCount = useMemo(
-    () => (availability ? MODEL_PROVIDERS.filter(p => availability[p]).length : 0),
-    [availability],
+    () => MODEL_PROVIDERS.filter(p => Boolean(availability?.[p] || userAvailability?.[p])).length,
+    [availability, userAvailability],
   );
   const readyFreeCount = useMemo(
-    () => (availability ? models.filter(m => m.free && availability[m.modelProvider]).length : 0),
-    [availability, models],
+    () => models.filter(m => m.free && Boolean(availability?.[m.modelProvider] || userAvailability?.[m.modelProvider])).length,
+    [availability, userAvailability, models],
   );
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
     return MODEL_PROVIDERS.map(provider => {
       const info = PROVIDERS[provider];
-      const available = availability === null ? false : Boolean(availability[provider]);
+      const userAvailable = Boolean(userAvailability?.[provider]);
+      const serverAvailable = Boolean(serverAvailability?.[provider]);
+      const available = userAvailable || (availability !== null && Boolean(availability[provider]));
       const providerMatches = !q || info.label.toLowerCase().includes(q) || provider.includes(q);
       const items = models.filter(
         m =>
@@ -86,7 +97,7 @@ export default function ModelSelect({
           (filter !== "free" || m.free) &&
           (providerMatches || m.label.toLowerCase().includes(q) || m.model.toLowerCase().includes(q)),
       );
-      return { provider, info, available, items, providerMatches };
+      return { provider, info, available, userAvailable, serverAvailable, items, providerMatches };
     })
       .filter(g => {
         if (filter === "ready") return g.available && g.items.length > 0;
@@ -97,13 +108,14 @@ export default function ModelSelect({
         if (g.available) return g.items.length > 0 || (g.provider === "custom" && g.providerMatches);
         return g.info.byok && (g.providerMatches || g.items.length > 0);
       })
-      // Ready providers first; unconfigured free-tier providers before paid, then local/custom.
+      // User's own BYOK providers first, then server-provided ready providers, then unconfigured free-tier before paid.
       .sort(
         (a, b) =>
+          Number(b.userAvailable) - Number(a.userAvailable) ||
           Number(b.available) - Number(a.available) ||
           (a.available ? 0 : Number(a.info.pricing === "paid") - Number(b.info.pricing === "paid")),
       );
-  }, [models, availability, query, filter]);
+  }, [models, availability, userAvailability, serverAvailability, query, filter]);
 
   const choose = (model: string) => {
     onChange(model);
@@ -129,7 +141,9 @@ export default function ModelSelect({
     readyCount > 0 &&
     !models.some(m => m.model.toLowerCase() === customQueryId.toLowerCase() || (m.apiModel ?? "").toLowerCase() === customQueryId.toLowerCase());
 
-  const firstReadyProvider = availability ? MODEL_PROVIDERS.find(p => availability[p]) : undefined;
+  const firstReadyProvider =
+    MODEL_PROVIDERS.find(p => userAvailability?.[p]) ??
+    (availability ? MODEL_PROVIDERS.find(p => availability[p]) : undefined);
 
   return (
     <div className={`relative ${className}`}>
@@ -141,9 +155,15 @@ export default function ModelSelect({
         aria-expanded={open}
         className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg transition-colors hover:bg-elevated"
       >
-        {current && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: PROVIDER_COLORS[current.modelProvider] }} />}
-        <span className="max-w-[12rem] truncate">{current ? current.label : autoHint ?? autoLabel ?? "Choose model"}</span>
-        {current?.free && <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">FREE</span>}
+        {displayModel && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: PROVIDER_COLORS[displayModel.modelProvider] }} />}
+        <span className="max-w-[14rem] truncate">
+          {current
+            ? current.label
+            : autoModel
+              ? `${autoHint ?? autoLabel ?? "Auto"} · ${autoModel.label}`
+              : autoHint ?? autoLabel ?? "Choose model"}
+        </span>
+        {displayModel?.free && <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">FREE</span>}
         <ChevronDown size={14} className="shrink-0 text-subtle" />
       </button>
 
@@ -238,15 +258,19 @@ export default function ModelSelect({
             >
               <span>
                 <span className="block font-medium">{autoLabel}</span>
-                <span className="block text-xs text-muted">Use the agent&apos;s recommended available model</span>
+                <span className="block text-xs text-muted">
+                  {autoModel
+                    ? `Currently uses ${autoModel.label} (${PROVIDERS[autoModel.modelProvider].label})`
+                    : "Use the agent's recommended available model"}
+                </span>
               </span>
               {!value && <Check size={14} className="text-accent" />}
             </button>
           )}
 
-          {groups.map(({ provider, info, available, items }, index) => {
-            const direct = available && shouldUseDirectMode(provider);
-            const isOAuth = available && getProviderKeys()[provider]?.authMethod === "oauth";
+          {groups.map(({ provider, info, available, userAvailable, serverAvailable, items }, index) => {
+            const direct = userAvailable && shouldUseDirectMode(provider);
+            const isOAuth = userAvailable && getProviderKeys()[provider]?.authMethod === "oauth";
             // Auto-expand unconfigured providers when user is searching or browsing Free tier
             const isExpanded = Boolean(expandedLocked[provider] || query.trim().length > 0 || (filter === "free" && index < 2));
 
@@ -257,14 +281,20 @@ export default function ModelSelect({
                     <span className="h-2 w-2 rounded-full" style={{ background: info.color }} />
                     <span>{info.label}</span>
                     <PricingBadge pricing={info.pricing} compact />
-                    {(isOAuth || direct) && (
+                    {isOAuth || direct ? (
                       <span
                         title={isOAuth ? "Connected via scoped OpenRouter OAuth PKCE in Direct Mode" : "Zero-Trust Direct Mode: key stays in your browser"}
                         className="ml-auto inline-flex items-center gap-1 text-[10px] font-medium normal-case text-emerald-600 dark:text-emerald-400"
                       >
                         <Shield size={10} /> {isOAuth ? "OAuth · Direct" : "Direct"}
                       </span>
-                    )}
+                    ) : userAvailable ? (
+                      <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-medium normal-case text-emerald-600 dark:text-emerald-400">
+                        <Key size={10} /> Your key
+                      </span>
+                    ) : serverAvailable ? (
+                      <span className="ml-auto text-[10px] font-medium normal-case text-subtle">Server</span>
+                    ) : null}
                   </div>
                   {items.map(m => (
                     <button
@@ -419,7 +449,7 @@ export default function ModelSelect({
             if (connectModal.pendingModel) {
               onChange(connectModal.pendingModel);
             } else {
-              const first = discovered?.[0]?.model ?? models.find(m => m.modelProvider === provider && m.default)?.model ?? models.find(m => m.modelProvider === provider)?.model;
+              const first = pickProviderDefaultModel(provider, discovered, models)?.model;
               if (first) onChange(first);
             }
           }}

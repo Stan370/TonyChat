@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { AlertTriangle, CheckCircle, ExternalLink, Eye, EyeOff, LogIn, Shield, Trash2 } from "react-feather";
 import { PricingBadge } from "../ModelSelect";
-import { isProviderEntryConfigured, setProviderKey, type ProviderKeyEntry } from "@/lib/agentStore";
+import { getProviderKeys, getSavedModel, isProviderEntryConfigured, saveModel, setProviderKey, type ProviderKeyEntry } from "@/lib/agentStore";
 import { verifyKeyDirect } from "@/lib/browserDirect";
+import { modelRef, pickProviderDefaultModel, resolveModel } from "@/lib/modelConfig";
 import { OPENROUTER_KEYS_MANAGE_URL, startOpenRouterOAuth } from "@/lib/openrouterOAuth";
 import { PROVIDERS, type ModelProvider } from "@/lib/providers";
 import type { ModelProviderConfig } from "@/lib/types";
@@ -86,9 +87,12 @@ export default function ProviderKeyCard({ provider, entry, serverReady, highligh
       return;
     }
 
+    const wasConfigured = configured;
+    const pastedNewKey = Boolean(value.trim());
+
     setProviderKey(provider, {
       key: key || undefined,
-      authMethod: value.trim() ? "api-key" : entry?.authMethod ?? "api-key",
+      authMethod: pastedNewKey ? "api-key" : entry?.authMethod ?? "api-key",
       baseURL: url,
       region: region || undefined,
       direct: usedDirect,
@@ -96,6 +100,25 @@ export default function ProviderKeyCard({ provider, entry, serverReady, highligh
       customModels: customModels.length ? customModels : undefined,
       verifiedAt: new Date().toISOString(),
     });
+
+    const customConfigs: ModelProviderConfig[] = customModels.map(apiModel => ({
+      modelProvider: provider,
+      model: modelRef(provider, apiModel),
+      apiModel,
+      label: apiModel,
+      free: info.pricing === "free",
+      discovered: true,
+      maxTokens: info.maxTokens,
+    }));
+    const currentSaved = getSavedModel();
+    const currentSavedProvider = currentSaved ? resolveModel(currentSaved)?.config.modelProvider : undefined;
+    const keysAfter = getProviderKeys();
+    const savedHasUserKey = Boolean(currentSavedProvider && isProviderEntryConfigured(currentSavedProvider, keysAfter[currentSavedProvider]));
+    if (!wasConfigured || pastedNewKey || !savedHasUserKey) {
+      const chosen = pickProviderDefaultModel(provider, [...(result.models ?? []), ...customConfigs], customConfigs);
+      if (chosen) saveModel(chosen.model);
+    }
+
     setValue("");
     const totalModels = (result.models?.length ?? 0) + customModels.length;
     const count = totalModels ? ` ${totalModels} model${totalModels === 1 ? "" : "s"} available.` : "";

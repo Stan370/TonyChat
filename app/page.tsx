@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -14,7 +14,8 @@ import QuickKeyModal from "./components/settings/QuickKeyModal";
 import TrustModal, { getShortCommitSha } from "./components/settings/TrustModal";
 import UseCaseGallery from "./components/usecases/UseCaseGallery";
 import { BUILTIN_AGENTS, getBuiltinAgent } from "@/lib/agents";
-import { getSavedModel, useAgents, useModelCatalog } from "@/lib/agentStore";
+import { getSavedModel, saveModel, useAgents, useModelCatalog, useSavedModel } from "@/lib/agentStore";
+import { pickAvailableModel, pickProviderDefaultModel } from "@/lib/modelConfig";
 import { startOpenRouterOAuth, takePendingOAuthDraft } from "@/lib/openrouterOAuth";
 import { startChat } from "@/lib/startChat";
 import { Agent, Attachment, MODEL_PROVIDERS, type ModelProvider } from "@/lib/types";
@@ -33,7 +34,8 @@ export default function Home() {
   const router = useRouter();
   const agents = useAgents();
   const catalog = useModelCatalog();
-  const { availability } = catalog;
+  const { availability, userAvailability, extraModels } = catalog;
+  const savedModel = useSavedModel();
   const [agent, setAgent] = useState<Agent>(BUILTIN_AGENTS[0]);
   const [model, setModel] = useState("");
   const [input, setInput] = useState("");
@@ -58,9 +60,26 @@ export default function Home() {
     composerRef.current?.focus();
   }, []);
 
+  const hasReadyProvider = Boolean(
+    MODEL_PROVIDERS.some(p => userAvailability[p]) || (availability && MODEL_PROVIDERS.some(p => availability[p])),
+  );
+  const autoModel = useMemo(
+    () =>
+      hasReadyProvider
+        ? pickAvailableModel([agent.model, savedModel], availability, extraModels, {
+            userAvailability,
+          })
+        : undefined,
+    [hasReadyProvider, agent.model, savedModel, availability, extraModels, userAvailability],
+  );
   const noProviders = availability !== null && !MODEL_PROVIDERS.some(p => availability[p]);
   const featuredAgents = agents.filter(a => a.featured).slice(0, 6);
   const shortSha = getShortCommitSha();
+
+  const handleModelChange = (next: string) => {
+    setModel(next);
+    if (next) saveModel(next);
+  };
 
   const submit = () => {
     if (noProviders) {
@@ -130,7 +149,14 @@ export default function Home() {
               toolbar={
                 <>
                   <AgentPicker agents={agents} value={agent} onChange={setAgent} />
-                  <ModelSelect value={model} onChange={setModel} catalog={catalog} autoLabel="Auto" autoHint="Auto model" />
+                  <ModelSelect
+                    value={model}
+                    onChange={handleModelChange}
+                    catalog={catalog}
+                    autoLabel="Auto"
+                    autoHint={autoModel ? "Auto" : "Auto model"}
+                    autoModel={autoModel}
+                  />
                 </>
               }
             />
@@ -260,10 +286,13 @@ export default function Home() {
             setKeyModalProvider(null);
             setPendingSubmit(false);
           }}
-          onConnected={(_provider, discovered) => {
-            const first = discovered?.[0]?.model;
-            const chosen = model || first || "";
-            if (chosen) setModel(chosen);
+          onConnected={(connectedProvider, discovered) => {
+            const preferred = pickProviderDefaultModel(connectedProvider, discovered, extraModels)?.model;
+            const chosen = preferred || model || "";
+            if (chosen) {
+              saveModel(chosen);
+              setModel(chosen);
+            }
             if (pendingSubmit && (input.trim() || attachments.length)) {
               setPendingSubmit(false);
               startChat(router.push, { agentId: agent.id, prompt: input, attachments, model: chosen || undefined });
