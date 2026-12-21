@@ -10,7 +10,7 @@ export interface Agent {
   id: string;
   name: string;
   description: string;
-  /** Emoji, or a same-origin image path such as "/user.jpg". */
+  /** Emoji, or a same-origin image path such as "/T_icon.png". */
   avatar: string;
   /** Background color behind an emoji avatar (any CSS color). */
   avatarBg?: string;
@@ -36,12 +36,17 @@ export type Bot = Agent;
 
 export type ChatRole = "user" | "assistant";
 
-/** A text file attached to a user message (sent to the model inline). */
+/** A text file or image attached to a user message. */
 export interface Attachment {
   name: string;
-  /** Code-fence language used when the file is inlined, e.g. "html" or "csv". */
+  /** Defaults to "text" when omitted for backwards compatibility. */
+  kind?: "text" | "image";
+  /** Code-fence language used when a text file is inlined, e.g. "html" or "csv". */
   language?: string;
+  /** Plain text content for text files, or base64 data URL ("data:image/...;base64,...") for images. */
   content: string;
+  /** MIME type for image attachments (e.g. "image/jpeg", "image/png", "image/webp"). */
+  mimeType?: string;
 }
 
 export interface ChatMessage {
@@ -50,7 +55,11 @@ export interface ChatMessage {
   attachments?: Attachment[];
   /** Model that produced an assistant message. */
   model?: string;
+  /** True when produced directly from the browser (Zero-Trust mode). */
+  direct?: boolean;
   error?: boolean;
+  /** Optional provider id when an auth/config error occurred, for inline quick-connect. */
+  errorProvider?: ModelProvider;
   createdAt?: string;
 }
 
@@ -102,14 +111,15 @@ export interface ChatRequestBody {
   message?: string;
   conversationId?: string;
   agentId?: string;
+  temperature?: number;
 }
 
 // Model configuration types
 export interface ModelProviderConfig {
   modelProvider: ModelProvider;
   /**
-   * Unique model reference used across the app. First-party models use the plain
-   * API id ("claude-opus-5-5"); other providers use "provider:apiId"
+   * Unique model reference used across the app. First-party catalog models use
+   * the plain API id ("claude-opus-5-5"); other providers use "provider:apiId"
    * ("groq:openai/gpt-oss-120b").
    */
   model: string;
@@ -118,8 +128,14 @@ export interface ModelProviderConfig {
   label: string;
   /** Free to use with a free account or free tier. */
   free?: boolean;
-  /** Found at runtime (provider model list) rather than in the built-in catalog. */
+  /** Found at runtime (provider model list) or entered by a user rather than built-in. */
   discovered?: boolean;
+  /** Supports image inputs. */
+  vision?: boolean;
+  /** Supports extended thinking / reasoning traces. */
+  reasoning?: boolean;
+  /** Approximate context window in thousands of tokens (e.g. 1000 = 1M). */
+  contextK?: number;
   description?: string;
   /** Upper bound sent as max_tokens / max_completion_tokens / maxOutputTokens. */
   maxTokens?: number;
@@ -174,9 +190,7 @@ interface UserMessageContentPartImage {
   type: "image_url";
 }
 
-export type UserMessageContentPart =
-  | UserMessageContentPartText
-  | UserMessageContentPartImage;
+export type UserMessageContentPart = UserMessageContentPartText | UserMessageContentPartImage;
 
 export interface OpenAIChatMessage {
   content: string | UserMessageContentPart[];
@@ -206,7 +220,5 @@ export interface ChatStreamPayload {
 export interface ChatCompletionFunctions {
   description?: string;
   name: string;
-  parameters?: {
-    [key: string]: any;
-  };
+  parameters?: Record<string, unknown>;
 }

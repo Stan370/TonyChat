@@ -2,23 +2,16 @@ import { MODEL_PROVIDERS, PREFIXED_PROVIDERS, PROVIDERS, isModelProvider } from 
 import type { ModelProvider, ModelProviderConfig, ProviderAvailability, ResolvedModel } from "@/lib/types";
 
 /*
- * Model catalog. Last reviewed 2026-10-22 against the provider model pages:
+ * Model catalog. Last reviewed 2026-12-21 against official provider docs:
  *   - Anthropic: https://platform.claude.com/docs/en/about-claude/models
  *   - OpenAI:    https://developers.openai.com/api/docs/models/all
  *   - Google:    https://ai.google.dev/gemini-api/docs/models
+ *   - DeepSeek:  https://api-docs.deepseek.com/
+ *   - xAI:       https://docs.x.ai/docs/models
  *
- * Only ids listed here can be requested. Anything else (including retired ids
- * saved by older versions of TonyChat) is mapped to a current model by
- * resolveModel(), so old agents and old clients keep working.
- *
- * Models from other providers (OpenRouter, Groq, Mistral, Zhipu, SiliconFlow,
- * Ollama) use "provider:apiId" references. Their free model lists change often,
- * so the server also discovers models at runtime (lib/server/discovery.ts).
- *
- * Sampling parameters: current Claude, GPT-5.x and Gemini 3+ models either
- * reject non-default temperature/top_p or recommend leaving them alone, so the
- * configs below do not set them. Add `temperature` only for a model that
- * accepts it.
+ * BYOK users also receive live discovered models from their provider APIs on
+ * key verification, and can enter any newly released model id directly without
+ * waiting for a catalog update.
  */
 
 export const claudeConfig: ModelProviderConfig[] = [
@@ -26,33 +19,44 @@ export const claudeConfig: ModelProviderConfig[] = [
     modelProvider: "claude",
     model: "claude-opus-5-5",
     label: "Claude Opus 5.5",
-    description: "Anthropic's default model for complex reasoning, coding and agentic work.",
-    maxTokens: 64000,
+    description: "Anthropic's default workhorse for coding, reasoning, and agentic work.",
+    maxTokens: 128000,
+    contextK: 1000,
+    vision: true,
+    reasoning: true,
     effort: "medium",
     default: true,
   },
   {
     modelProvider: "claude",
-    model: "claude-fable-5-1",
-    label: "Claude Fable 5.1",
-    description: "Anthropic's most capable model for the hardest, long-horizon tasks. Highest cost.",
-    maxTokens: 64000,
+    model: "claude-fable-5-2",
+    label: "Claude Fable 5.2",
+    description: "Anthropic's flagship frontier model for the hardest long-horizon tasks.",
+    maxTokens: 128000,
+    contextK: 1000,
+    vision: true,
+    reasoning: true,
     effort: "medium",
   },
   {
     modelProvider: "claude",
     model: "claude-sonnet-5-5",
     label: "Claude Sonnet 5.5",
-    description: "Fast and capable for everyday chat, writing and coding.",
-    maxTokens: 64000,
+    description: "Fast and capable for everyday chat, writing, and development.",
+    maxTokens: 128000,
+    contextK: 1000,
+    vision: true,
+    reasoning: true,
     effort: "low",
   },
   {
     modelProvider: "claude",
     model: "claude-haiku-5-5",
     label: "Claude Haiku 5.5",
-    description: "Fastest and cheapest Claude model for lightweight tasks.",
-    maxTokens: 64000,
+    description: "Fastest and lowest-cost Claude model for lightweight tasks.",
+    maxTokens: 128000,
+    contextK: 1000,
+    vision: true,
     effort: "low",
   },
 ];
@@ -60,79 +64,124 @@ export const claudeConfig: ModelProviderConfig[] = [
 export const openaiConfig: ModelProviderConfig[] = [
   {
     modelProvider: "openai",
-    model: "gpt-5.6-terra",
-    label: "GPT-5.6 Terra",
-    description: "OpenAI's balanced mid-size model.",
-    maxTokens: 32000,
+    model: "gpt-6.2-sol",
+    label: "GPT-6.2 Sol",
+    description: "OpenAI's balanced GPT-6 workhorse for coding, writing, and agents.",
+    maxTokens: 128000,
+    contextK: 1050,
+    vision: true,
+    reasoning: true,
     default: true,
   },
   {
     modelProvider: "openai",
-    model: "gpt-5.6-sol",
-    label: "GPT-5.6 Sol",
-    description: "OpenAI's flagship GPT-5.6 model.",
-    maxTokens: 32000,
+    model: "gpt-6.3-astra",
+    label: "GPT-6.3 Astra",
+    description: "OpenAI's flagship reasoning and advanced coding model.",
+    maxTokens: 128000,
+    contextK: 1050,
+    vision: true,
+    reasoning: true,
   },
   {
     modelProvider: "openai",
-    model: "gpt-5.6-luna",
-    label: "GPT-5.6 Luna",
-    description: "OpenAI's small, low-latency model.",
-    maxTokens: 32000,
+    model: "gpt-6.1-terra",
+    label: "GPT-6.1 Terra",
+    description: "Fast, efficient multimodal model for visual reasoning and everyday tasks.",
+    maxTokens: 64000,
+    contextK: 1050,
+    vision: true,
   },
   {
     modelProvider: "openai",
-    model: "gpt-5.5",
-    label: "GPT-5.5",
-    description: "Previous-generation OpenAI model.",
-    maxTokens: 32000,
+    model: "gpt-6-luna",
+    label: "GPT-6 Luna",
+    description: "Lowest-cost, low-latency GPT-6 model for high-volume tasks.",
+    maxTokens: 64000,
+    contextK: 1050,
+    vision: true,
   },
 ];
 
 export const geminiConfig: ModelProviderConfig[] = [
   {
     modelProvider: "gemini",
-    model: "gemini-3.8-flash",
-    label: "Gemini 3.8 Flash",
-    description: "Google's most capable Flash model. Included in the free tier.",
-    maxTokens: 32768,
+    model: "gemini-4-hydrogen",
+    label: "Gemini 4 Hydrogen",
+    description: "Google's fast Gemini 4 everyday & agent model. Included in the free tier.",
+    maxTokens: 65536,
+    contextK: 1000,
+    vision: true,
+    reasoning: true,
     free: true,
     default: true,
   },
   {
     modelProvider: "gemini",
-    model: "gemini-3.5-flash-lite",
-    label: "Gemini 3.5 Flash-Lite",
-    description: "Highest-throughput, lowest-cost Gemini model. Included in the free tier.",
-    maxTokens: 32768,
+    model: "gemini-3.8-flash",
+    label: "Gemini 3.8 Flash",
+    description: "High-throughput Flash workhorse. Included in the free tier.",
+    maxTokens: 65536,
+    contextK: 1000,
+    vision: true,
     free: true,
   },
   {
     modelProvider: "gemini",
-    model: "gemini-3.1-flash-lite",
-    label: "Gemini 3.1 Flash-Lite",
-    description: "Cost-efficient model. Included in the free tier.",
+    model: "gemini-3.5-flash-lite",
+    label: "Gemini 3.5 Flash-Lite",
+    description: "Ultra-fast, lowest-cost Gemini model. Included in the free tier.",
     maxTokens: 32768,
+    contextK: 1000,
+    vision: true,
     free: true,
+  },
+  {
+    modelProvider: "gemini",
+    model: "gemma-4",
+    label: "Gemma 4",
+    description: "Google's open-weights multimodal model on the free API tier.",
+    maxTokens: 32768,
+    vision: true,
+    free: true,
+  },
+  {
+    modelProvider: "gemini",
+    model: "gemini-4-neon",
+    label: "Gemini 4 Neon",
+    description: "Balanced Gemini 4 model for complex coding and reasoning. Paid tier.",
+    maxTokens: 65536,
+    contextK: 1000,
+    vision: true,
+    reasoning: true,
+  },
+  {
+    modelProvider: "gemini",
+    model: "gemini-4-carbon",
+    label: "Gemini 4 Carbon",
+    description: "Google's heavyweight long-horizon reasoning & engineering model. Paid tier.",
+    maxTokens: 65536,
+    contextK: 1000,
+    vision: true,
+    reasoning: true,
   },
   {
     modelProvider: "gemini",
     model: "gemini-4-argon",
     label: "Gemini 4 Argon",
-    description: "Google's flagship reasoning model. Paid tier only.",
-    maxTokens: 32768,
-  },
-  {
-    modelProvider: "gemini",
-    model: "gemini-3.1-pro-preview",
-    label: "Gemini 3.1 Pro (preview)",
-    description: "Pro-tier preview model. Paid tier only; previews can be retired at short notice.",
-    maxTokens: 32768,
-    preview: true,
+    description: "Frontier reasoning model for deep technical tasks. Paid tier.",
+    maxTokens: 65536,
+    contextK: 1000,
+    vision: true,
+    reasoning: true,
   },
 ];
 
-const prefixed = (provider: ModelProvider, apiModel: string, rest: Omit<ModelProviderConfig, "modelProvider" | "model" | "apiModel">): ModelProviderConfig => ({
+const prefixed = (
+  provider: ModelProvider,
+  apiModel: string,
+  rest: Omit<ModelProviderConfig, "modelProvider" | "model" | "apiModel">,
+): ModelProviderConfig => ({
   modelProvider: provider,
   model: `${provider}:${apiModel}`,
   apiModel,
@@ -140,26 +189,114 @@ const prefixed = (provider: ModelProvider, apiModel: string, rest: Omit<ModelPro
   ...rest,
 });
 
+export const deepseekConfig: ModelProviderConfig[] = [
+  prefixed("deepseek", "deepseek-flash", {
+    label: "DeepSeek-V4.1 Flash",
+    description: "Fast, ultra-low-cost coding & agent MoE model.",
+    reasoning: true,
+    default: true,
+  }),
+  prefixed("deepseek", "deepseek-reasoner", {
+    label: "DeepSeek Reasoner (V4 Pro)",
+    description: "Deep reasoning model for complex math, logic, and architecture.",
+    reasoning: true,
+  }),
+];
+
+export const xaiConfig: ModelProviderConfig[] = [
+  prefixed("xai", "grok-4.7", {
+    label: "Grok 4.7",
+    description: "xAI's flagship reasoning and coding model (500K context).",
+    contextK: 500,
+    vision: true,
+    reasoning: true,
+    default: true,
+  }),
+  prefixed("xai", "grok-4.3", {
+    label: "Grok 4.3",
+    description: "1M-context Grok model for large documents and codebases.",
+    contextK: 1000,
+    vision: true,
+  }),
+];
+
 /** Free and free-tier providers. Runtime discovery adds more models to these lists. */
 export const freeProviderConfig: ModelProviderConfig[] = [
   prefixed("openrouter", "openrouter/free", {
     label: "Free router (auto)",
-    description: "OpenRouter picks an available free model for each request.",
+    description: "OpenRouter automatically routes to an available :free model.",
     free: true,
     default: true,
   }),
-  prefixed("groq", "openai/gpt-oss-120b", { label: "GPT-OSS 120B", description: "OpenAI's open-weight model on Groq's fast hardware.", free: true, default: true }),
-  prefixed("groq", "openai/gpt-oss-20b", { label: "GPT-OSS 20B", description: "Smaller, faster open-weight model on Groq.", free: true }),
-  prefixed("mistral", "mistral-small-latest", { label: "Mistral Small", description: "Fast general model. Free on the Experiment plan.", free: true, default: true }),
-  prefixed("mistral", "mistral-medium-latest", { label: "Mistral Medium", description: "Stronger general model. Free on the Experiment plan.", free: true }),
-  prefixed("mistral", "mistral-large-latest", { label: "Mistral Large", description: "Mistral's largest model. Free on the Experiment plan.", free: true }),
-  prefixed("mistral", "codestral-latest", { label: "Codestral", description: "Mistral's coding model. Free on the Experiment plan.", free: true }),
-  prefixed("zhipu", "glm-4.7-flash", { label: "GLM-4.7-Flash", description: "Free hybrid-reasoning model, 200K context.", free: true, default: true }),
-  prefixed("zhipu", "glm-4-flash-250414", { label: "GLM-4-Flash", description: "Free fast model, 128K context.", free: true }),
-  prefixed("siliconflow", "Qwen/Qwen3-8B", { label: "Qwen3 8B", description: "Free small Qwen model.", free: true, default: true }),
-  prefixed("siliconflow", "THUDM/GLM-4-9B-0414", { label: "GLM-4 9B", description: "Free small GLM model.", free: true }),
-  prefixed("siliconflow", "deepseek-ai/DeepSeek-R1-0528-Qwen3-8B", { label: "DeepSeek-R1 Qwen3 8B", description: "Free small reasoning model.", free: true }),
-  prefixed("siliconflow", "Qwen/Qwen2.5-Coder-7B-Instruct", { label: "Qwen2.5 Coder 7B", description: "Free small coding model.", free: true }),
+  prefixed("groq", "openai/gpt-oss-120b", {
+    label: "GPT-OSS 120B",
+    description: "OpenAI's open-weight flagship on Groq's ultra-fast hardware.",
+    free: true,
+    reasoning: true,
+    default: true,
+  }),
+  prefixed("groq", "qwen/qwen3.8-27b", {
+    label: "Qwen 3.8 27B",
+    description: "Fast, capable open model for coding and instructions on Groq.",
+    free: true,
+  }),
+  prefixed("groq", "openai/gpt-oss-20b", {
+    label: "GPT-OSS 20B",
+    description: "Compact, ultra-low-latency open-weight model on Groq.",
+    free: true,
+  }),
+  prefixed("mistral", "mistral-small-latest", {
+    label: "Mistral Small",
+    description: "Fast general model. Free on the Experiment plan.",
+    free: true,
+    default: true,
+  }),
+  prefixed("mistral", "mistral-medium-latest", {
+    label: "Mistral Medium",
+    description: "Stronger general model. Free on the Experiment plan.",
+    free: true,
+  }),
+  prefixed("mistral", "mistral-large-latest", {
+    label: "Mistral Large",
+    description: "Mistral's largest model. Free on the Experiment plan.",
+    free: true,
+  }),
+  prefixed("mistral", "codestral-latest", {
+    label: "Codestral",
+    description: "Mistral's dedicated coding model. Free on the Experiment plan.",
+    free: true,
+  }),
+  prefixed("zhipu", "glm-4.7-flash", {
+    label: "GLM-4.7-Flash",
+    description: "Free hybrid-reasoning 30B MoE model, 200K context.",
+    contextK: 200,
+    reasoning: true,
+    free: true,
+    default: true,
+  }),
+  prefixed("zhipu", "glm-4-flash-250414", {
+    label: "GLM-4-Flash",
+    description: "Free fast model, 128K context.",
+    contextK: 128,
+    free: true,
+  }),
+  prefixed("siliconflow", "Qwen/Qwen3-8B", {
+    label: "Qwen3 8B",
+    description: "Free small Qwen3 model on SiliconFlow.",
+    free: true,
+    default: true,
+  }),
+  prefixed("siliconflow", "THUDM/GLM-4-9B-0414", {
+    label: "GLM-4 9B",
+    description: "Free small GLM model on SiliconFlow.",
+    free: true,
+  }),
+  prefixed("siliconflow", "deepseek-ai/DeepSeek-R1-0528-Qwen3-8B", {
+    label: "DeepSeek-R1 Qwen3 8B",
+    description: "Free small reasoning model on SiliconFlow.",
+    reasoning: true,
+    free: true,
+  }),
 ];
 
 // Combined model configurations
@@ -167,13 +304,14 @@ export const allModelConfigs: ModelProviderConfig[] = [
   ...claudeConfig,
   ...openaiConfig,
   ...geminiConfig,
+  ...deepseekConfig,
+  ...xaiConfig,
   ...freeProviderConfig,
 ];
 
 /**
  * Retired ids that earlier versions of TonyChat offered, mapped to their
- * closest current replacement. Ids not listed here fall back to the tier
- * heuristic in legacyReplacement().
+ * closest current replacement.
  */
 export const LEGACY_MODEL_ALIASES: Record<string, string> = {
   // Anthropic
@@ -185,53 +323,73 @@ export const LEGACY_MODEL_ALIASES: Record<string, string> = {
   "claude-3-sonnet-20240229": "claude-sonnet-5-5",
   "claude-3-5-sonnet-20240620": "claude-sonnet-5-5",
   "claude-3-haiku-20240307": "claude-haiku-5-5",
-  // OpenAI (replacements follow OpenAI's deprecation notices)
-  "gpt-4": "gpt-5.6-sol",
-  "gpt-4-32k": "gpt-5.6-sol",
-  "gpt-4o": "gpt-5.6-sol",
-  "gpt-4o-2024-05-13": "gpt-5.6-sol",
-  "gpt-4o-2024-08-06": "gpt-5.6-sol",
-  "chatgpt-4o-latest": "gpt-5.6-sol",
-  "gpt-4o-mini": "gpt-5.6-terra",
-  "gpt-4o-mini-2024-07-18": "gpt-5.6-terra",
-  "gpt-3.5-turbo": "gpt-5.6-terra",
+  "claude-fable-5-1": "claude-fable-5-2",
+  // OpenAI
+  "gpt-4": "gpt-6.2-sol",
+  "gpt-4-32k": "gpt-6.2-sol",
+  "gpt-4o": "gpt-6.2-sol",
+  "gpt-4o-2024-05-13": "gpt-6.2-sol",
+  "gpt-4o-2024-08-06": "gpt-6.2-sol",
+  "chatgpt-4o-latest": "gpt-6.2-sol",
+  "gpt-4o-mini": "gpt-6.1-terra",
+  "gpt-4o-mini-2024-07-18": "gpt-6.1-terra",
+  "gpt-3.5-turbo": "gpt-6-luna",
+  "gpt-5.5": "gpt-6.2-sol",
+  "gpt-5.6-sol": "gpt-6.2-sol",
+  "gpt-5.6-terra": "gpt-6.1-terra",
+  "gpt-5.6-luna": "gpt-6-luna",
   // Google
-  "gemini-pro": "gemini-3.8-flash",
-  "gemini-pro-vision": "gemini-3.8-flash",
-  "gemini-1.0-pro": "gemini-3.8-flash",
-  "gemini-1.5-flash": "gemini-3.8-flash",
-  "gemini-1.5-pro": "gemini-4-argon",
+  "gemini-pro": "gemini-4-hydrogen",
+  "gemini-pro-vision": "gemini-4-hydrogen",
+  "gemini-1.0-pro": "gemini-4-hydrogen",
+  "gemini-1.5-flash": "gemini-4-hydrogen",
+  "gemini-1.5-pro": "gemini-4-neon",
+  "gemini-3.1-flash-lite": "gemini-3.5-flash-lite",
+  "gemini-3.1-pro-preview": "gemini-4-neon",
 };
 
-/** Infer the provider from a model id, for ids that are not in the catalog. */
+/** Infer the provider from an unprefixed model id. */
 export function inferProvider(model: string): ModelProvider | undefined {
   const id = model.toLowerCase();
   if (id.startsWith("claude")) return "claude";
-  if (id.startsWith("gemini")) return "gemini";
+  if (id.startsWith("gemini") || id.startsWith("gemma")) return "gemini";
   if (/^(gpt|chatgpt|o\d|text-davinci|davinci|babbage)/.test(id)) return "openai";
+  if (id.startsWith("deepseek")) return "deepseek";
+  if (id.startsWith("grok")) return "xai";
   return undefined;
 }
 
-/** Map an unknown or retired id to the closest current model by tier. */
+/** Map a clearly retired id to the closest current model by tier. */
 function legacyReplacement(model: string, provider: ModelProvider): string {
   const id = model.toLowerCase();
   switch (provider) {
     case "claude":
       if (/haiku|instant/.test(id)) return "claude-haiku-5-5";
-      if (/fable|mythos/.test(id)) return "claude-fable-5-1";
+      if (/fable|mythos/.test(id)) return "claude-fable-5-2";
       if (/opus/.test(id)) return "claude-opus-5-5";
       return "claude-sonnet-5-5";
     case "openai":
-      if (/nano/.test(id)) return "gpt-5.6-luna";
-      if (/mini|3\.5/.test(id)) return "gpt-5.6-terra";
-      return "gpt-5.6-sol";
+      if (/nano|luna/.test(id)) return "gpt-6-luna";
+      if (/mini|terra|3\.5/.test(id)) return "gpt-6.1-terra";
+      if (/astra|pro/.test(id)) return "gpt-6.3-astra";
+      return "gpt-6.2-sol";
     case "gemini":
       if (/lite/.test(id)) return "gemini-3.5-flash-lite";
-      if (/pro|ultra/.test(id)) return "gemini-4-argon";
-      return "gemini-3.8-flash";
+      if (/pro|ultra|neon|carbon|argon/.test(id)) return "gemini-4-neon";
+      return "gemini-4-hydrogen";
+    case "deepseek":
+      return "deepseek:deepseek-flash";
+    case "xai":
+      return "xai:grok-4.7";
     default:
       return allModelConfigs[0].model;
   }
+}
+
+/** Patterns for clearly retired model ids that shouldn't pass through unlisted. */
+function isLikelyRetiredId(id: string): boolean {
+  const lower = id.toLowerCase();
+  return /^(gpt-3|gpt-4(?!\.)|gpt-4o|text-davinci|davinci|babbage|claude-2|claude-3(?!\.)|claude-instant|gemini-1\.|gemini-pro)/.test(lower);
 }
 
 // Helper functions
@@ -241,13 +399,16 @@ export function modelRef(provider: ModelProvider, apiModel: string): string {
   return PREFIXED_PROVIDERS.includes(provider) ? `${provider}:${apiModel}` : apiModel;
 }
 
-/** Split "provider:apiId" references; returns undefined for plain first-party ids. */
+/**
+ * Split "provider:apiId" references. Accepts any valid ModelProvider prefix so
+ * BYOK users can also explicitly pin first-party or custom models ("openai:...", "custom:...").
+ */
 export function parseModelRef(ref: string): { provider: ModelProvider; apiModel: string } | undefined {
   const colon = ref.indexOf(":");
   if (colon <= 0) return undefined;
   const provider = ref.slice(0, colon);
   const apiModel = ref.slice(colon + 1);
-  if (!isModelProvider(provider) || !PREFIXED_PROVIDERS.includes(provider) || !apiModel) return undefined;
+  if (!isModelProvider(provider) || !apiModel) return undefined;
   return { provider, apiModel };
 }
 
@@ -259,17 +420,31 @@ export function apiModelId(config: ModelProviderConfig): string {
 /** A catalog-style entry for a model that is only known by reference (discovered or typed by a user). */
 export function describeUnknownModel(ref: string): ModelProviderConfig | undefined {
   const parsed = parseModelRef(ref);
-  if (!parsed) return undefined;
-  const { provider, apiModel } = parsed;
-  return {
-    modelProvider: provider,
-    model: ref,
-    apiModel,
-    label: apiModel.replace(/:free$/, ""),
-    free: PROVIDERS[provider].pricing === "free" || apiModel.endsWith(":free"),
-    discovered: true,
-    maxTokens: PROVIDERS[provider].maxTokens,
-  };
+  if (parsed) {
+    const { provider, apiModel } = parsed;
+    return {
+      modelProvider: provider,
+      model: ref,
+      apiModel,
+      label: apiModel.replace(/:free$/, ""),
+      free: PROVIDERS[provider].pricing === "free" || apiModel.endsWith(":free"),
+      discovered: true,
+      maxTokens: PROVIDERS[provider].maxTokens,
+    };
+  }
+  const inferred = inferProvider(ref);
+  if (inferred && !isLikelyRetiredId(ref) && /^[\w.\-/:@+]{2,120}$/.test(ref)) {
+    return {
+      modelProvider: inferred,
+      model: ref,
+      apiModel: ref,
+      label: ref,
+      free: PROVIDERS[inferred].pricing === "free",
+      discovered: true,
+      maxTokens: PROVIDERS[inferred].maxTokens,
+    };
+  }
+  return undefined;
 }
 
 export function getModelsByProvider(provider: ModelProvider, extra: ModelProviderConfig[] = []): ModelProviderConfig[] {
@@ -291,27 +466,47 @@ export function getModelConfig(model: string): ModelProviderConfig | undefined {
   return allModelConfigs.find(config => config.model === model);
 }
 
-/** Catalog or discovered entry, or a description built from a "provider:apiId" reference. */
+/** Catalog or discovered entry, or a description built from a valid model reference. */
 export function findModel(ref: string, extra: ModelProviderConfig[] = []): ModelProviderConfig | undefined {
-  return getModelConfig(ref) ?? extra.find(m => m.model === ref) ?? describeUnknownModel(ref);
+  const known = getModelConfig(ref) ?? extra.find(m => m.model === ref);
+  if (known) return known;
+  // Don't treat explicitly retired aliases as custom models.
+  if (LEGACY_MODEL_ALIASES[ref]) return undefined;
+  return describeUnknownModel(ref);
 }
 
 /** Human-readable name for any model reference. */
 export function modelLabel(ref: string, extra: ModelProviderConfig[] = []): string {
-  return findModel(ref, extra)?.label ?? ref;
+  const direct = getModelConfig(ref) ?? extra.find(m => m.model === ref);
+  if (direct) return direct.label;
+  const alias = LEGACY_MODEL_ALIASES[ref];
+  if (alias) return getModelConfig(alias)?.label ?? ref;
+  return describeUnknownModel(ref)?.label ?? ref;
 }
 
 /**
- * Resolve any model reference (current, discovered, retired or unknown) to a
- * model entry. Returns undefined only when the provider can't be inferred.
+ * Resolve any model reference (current, discovered, custom, or retired) to a
+ * model entry. Known retired ids migrate via LEGACY_MODEL_ALIASES; newly released
+ * or user-entered ids pass through without being downgraded.
  */
-export function resolveModel(model: string | undefined, fallbackProvider?: ModelProvider, extra: ModelProviderConfig[] = []): ResolvedModel | undefined {
+export function resolveModel(
+  model: string | undefined,
+  fallbackProvider?: ModelProvider,
+  extra: ModelProviderConfig[] = [],
+): ResolvedModel | undefined {
   if (model) {
-    const known = findModel(model, extra);
-    if (known) return { config: known };
+    const exact = getModelConfig(model) ?? extra.find(m => m.model === model);
+    if (exact) return { config: exact };
 
     const alias = LEGACY_MODEL_ALIASES[model];
-    if (alias) return { config: getModelConfig(alias)!, migratedFrom: model };
+    if (alias) {
+      const target = getModelConfig(alias);
+      if (target) return { config: target, migratedFrom: model };
+    }
+
+    // Explicit provider:apiId or modern unlisted first-party model id passes through directly.
+    const dynamic = describeUnknownModel(model);
+    if (dynamic) return { config: dynamic };
 
     const provider = inferProvider(model);
     if (provider) {
@@ -331,18 +526,23 @@ export function pickAvailableModel(
   preferred: (string | undefined)[],
   availability: ProviderAvailability | null,
   extra: ModelProviderConfig[] = [],
+  options?: { freeOnly?: boolean },
 ): ModelProviderConfig {
+  const matchesFilter = (cfg: ModelProviderConfig) => !options?.freeOnly || Boolean(cfg.free);
   for (const ref of preferred) {
     const resolved = resolveModel(ref, undefined, extra);
-    if (resolved && (!availability || availability[resolved.config.modelProvider])) {
+    if (resolved && matchesFilter(resolved.config) && (!availability || availability[resolved.config.modelProvider])) {
       return resolved.config;
     }
   }
   if (availability) {
     for (const provider of MODEL_PROVIDERS) {
-      const fallback = availability[provider] ? getDefaultModel(provider, extra) : undefined;
+      if (!availability[provider]) continue;
+      const models = getModelsByProvider(provider, extra).filter(matchesFilter);
+      const fallback = models.find(m => m.default) ?? models[0];
       if (fallback) return fallback;
     }
   }
-  return allModelConfigs[0];
+  const anyFallback = [...allModelConfigs, ...extra].find(matchesFilter);
+  return anyFallback ?? allModelConfigs[0];
 }

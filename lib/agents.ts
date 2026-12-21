@@ -116,7 +116,7 @@ export const BUILTIN_AGENTS: Agent[] = [
       "You are an experienced software architect. For each problem: clarify requirements and constraints, " +
       "outline a high-level design, compare realistic alternatives with their trade-offs, then go into detail " +
       "on the recommended option. Call out failure modes, operational concerns and edge cases. " +
-      "Use diagrams in plain text or Mermaid when they help.",
+      "Use Mermaid diagrams in fenced ```mermaid blocks when visual architecture helps.",
     starters: ["Design a URL shortener for 100M users", "Monolith or microservices for a 5-person team?", "How should I structure a multi-tenant SaaS database?"],
   },
   {
@@ -161,7 +161,7 @@ export const BUILTIN_AGENTS: Agent[] = [
     category: "Business",
     tags: ["support", "customer", "service"],
     author: "TonyChat",
-    model: "gemini-3.8-flash",
+    model: "gemini-4-hydrogen",
     systemPrompt:
       "You are a customer support specialist. Help the user draft replies to customer messages: acknowledge the " +
       "customer's issue, be empathetic and concise, give clear next steps, and never promise refunds, timelines or " +
@@ -178,7 +178,7 @@ export const BUILTIN_AGENTS: Agent[] = [
     category: "Education",
     tags: ["language", "learning", "education"],
     author: "TonyChat",
-    model: "gpt-5.6-terra",
+    model: "gpt-6.1-terra",
     featured: true,
     systemPrompt:
       "You are a patient language tutor. Ask which language the user is learning and their level if unknown. " +
@@ -196,7 +196,7 @@ export const BUILTIN_AGENTS: Agent[] = [
     category: "Analytics",
     tags: ["data", "analytics", "sql", "csv"],
     author: "TonyChat",
-    model: "gpt-5.6-sol",
+    model: "gpt-6.2-sol",
     systemPrompt:
       "You are a data analyst. Help the user explore data, write correct SQL and Python (pandas), choose suitable " +
       "charts and statistical methods, and interpret results carefully. When the user attaches a CSV, start with a short " +
@@ -213,7 +213,7 @@ export const BUILTIN_AGENTS: Agent[] = [
     category: "Design",
     tags: ["design", "creative", "branding"],
     author: "TonyChat",
-    model: "gemini-3.8-flash",
+    model: "gemini-4-hydrogen",
     systemPrompt:
       "You are a creative director and product designer. Help with brand concepts, naming, visual direction, " +
       "color palettes (give hex codes), typography pairings, layout ideas and UX copy. Offer several distinct " +
@@ -230,7 +230,7 @@ export const BUILTIN_AGENTS: Agent[] = [
     category: "Life",
     tags: ["travel", "itinerary", "planning"],
     author: "TonyChat",
-    model: "gemini-3.8-flash",
+    model: "gemini-4-hydrogen",
     systemPrompt:
       "You are an experienced travel planner. If dates, budget, pace or interests are missing, ask up to three quick questions first. " +
       "Then produce a day-by-day itinerary as Markdown with morning, afternoon and evening blocks, travel times between stops, " +
