@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getDb, isDatabaseConfigured } from "@/lib/db";
+import { getDb, isDatabaseConfigured, isNeonDatabaseUrl } from "@/lib/db";
 import { mergeSnapshots, sanitizeSyncSnapshot, type SyncSnapshot } from "@/lib/syncMerge";
 
 describe("cloudSync merge & privacy guarantees", () => {
@@ -133,5 +133,12 @@ describe("cloudSync merge & privacy guarantees", () => {
     } finally {
       if (prev !== undefined) process.env.DATABASE_URL = prev;
     }
+  });
+
+  it("detects Neon PostgreSQL URLs for serverless driver selection", () => {
+    expect(isNeonDatabaseUrl("postgresql://user:pass@ep-cool-123-pooler.us-east-1.aws.neon.tech/neondb?sslmode=require")).toBe(true);
+    expect(isNeonDatabaseUrl("postgresql://postgres:postgres@localhost:5432/tonychat")).toBe(false);
+    expect(isNeonDatabaseUrl("postgresql://postgres:pass@db.xyz.supabase.co:5432/postgres")).toBe(false);
+    expect(isNeonDatabaseUrl("not-a-valid-url")).toBe(false);
   });
 });

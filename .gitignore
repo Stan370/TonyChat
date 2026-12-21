@@ -20,6 +20,7 @@ IMPROVEMENT_PLAN.md
 .DS_Store
 *.pem
 *.sql
+!drizzle/*.sql
 
 # debug
 npm-debug.log*
