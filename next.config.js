@@ -29,6 +29,10 @@ module.exports = {
         source: "/(.*)",
         headers: securityHeaders,
       },
+      {
+        source: "/api/auth/(.*)",
+        headers: [{ key: "Cache-Control", value: "no-store, private" }],
+      },
     ];
   },
 };

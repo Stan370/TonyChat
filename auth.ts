@@ -1,3 +1,4 @@
+import type { NextRequest } from "next/server";
 import NextAuth, { type NextAuthConfig } from "next-auth";
 import Google from "next-auth/providers/google";
 import GitHub from "next-auth/providers/github";
@@ -32,7 +33,7 @@ export function isAuthConfigured(): boolean {
   return getConfiguredOAuthProviders().length > 0;
 }
 
-function buildAuthConfig(): NextAuthConfig {
+function buildAuthConfig(req?: NextRequest): NextAuthConfig {
   const providers: Provider[] = [];
   const google = googleCredentials();
   if (google) {
@@ -54,13 +55,54 @@ function buildAuthConfig(): NextAuthConfig {
   }
 
   const db = getDb();
+  const isHttps =
+    req?.nextUrl?.protocol === "https:" ||
+    req?.headers?.get("x-forwarded-proto") === "https" ||
+    (process.env.NODE_ENV === "production" && process.env.VERCEL === "1");
 
   return {
     trustHost: true,
     secret:
-      process.env.AUTH_SECRET ||
-      process.env.NEXTAUTH_SECRET ||
+      process.env.AUTH_SECRET?.trim() ||
+      process.env.NEXTAUTH_SECRET?.trim() ||
       (process.env.NODE_ENV === "production" ? undefined : "tonychat-local-dev-secret-change-in-prod"),
+    // Use SameSite=None; Secure on HTTPS OAuth handshake cookies so strict browsers and
+    // cross-site redirects from Google/GitHub do not drop the PKCE verifier cookie.
+    ...(isHttps
+      ? {
+          cookies: {
+            pkceCodeVerifier: {
+              name: "__Secure-authjs.pkce.code_verifier",
+              options: {
+                httpOnly: true,
+                sameSite: "none",
+                path: "/",
+                secure: true,
+                maxAge: 60 * 15,
+              },
+            },
+            state: {
+              name: "__Secure-authjs.state",
+              options: {
+                httpOnly: true,
+                sameSite: "none",
+                path: "/",
+                secure: true,
+                maxAge: 60 * 15,
+              },
+            },
+            nonce: {
+              name: "__Secure-authjs.nonce",
+              options: {
+                httpOnly: true,
+                sameSite: "none",
+                path: "/",
+                secure: true,
+              },
+            },
+          },
+        }
+      : {}),
     ...(db
       ? {
           adapter: DrizzleAdapter(db, {
@@ -94,6 +136,6 @@ function buildAuthConfig(): NextAuthConfig {
   };
 }
 
-export const { handlers, auth, signIn, signOut } = NextAuth(() => buildAuthConfig());
+export const { handlers, auth, signIn, signOut } = NextAuth(req => buildAuthConfig(req));
 
 export { isDatabaseConfigured };

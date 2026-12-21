@@ -20,9 +20,13 @@ export default function AccountPage() {
 const AUTH_ERRORS: Record<string, string> = {
   OAuthSignin: "Could not start sign-in with the OAuth provider. Check the provider configuration.",
   OAuthCallback: "The OAuth callback failed. Verify your authorized redirect URI matches this deployment.",
+  OAuthCallbackError: "The OAuth provider returned an error during sign-in. Please try again.",
   OAuthAccountNotLinked: "This email is already associated with another sign-in provider. Sign in with the original provider.",
+  AccountNotLinked: "This email is already associated with another sign-in provider. Sign in with the original provider.",
   AccessDenied: "Sign-in was canceled or denied.",
-  Configuration: "Authentication is not fully configured on this server (missing AUTH_SECRET or OAuth client credentials).",
+  MissingCSRF: "Your sign-in session token expired. Please refresh the page and try again.",
+  Configuration:
+    "Sign-in verification failed or expired (cookies may have been blocked across the OAuth redirect). Please allow cookies for this site and try again.",
 };
 
 function AccountContent() {

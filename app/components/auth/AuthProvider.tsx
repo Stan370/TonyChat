@@ -209,8 +209,14 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
   }, [account.authenticated, account.cloudSyncEnabled, account.user?.id, syncNow]);
 
   const signInWithProvider = useCallback(async (provider: OAuthProviderId, redirectTo?: string) => {
-    const target = redirectTo || (typeof window !== "undefined" ? `${window.location.pathname}${window.location.search}` : "/");
-    await nextAuthSignIn(provider, { redirectTo: target });
+    let target = redirectTo;
+    if (!target && typeof window !== "undefined") {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.delete("error");
+      nextUrl.searchParams.delete("code");
+      target = `${nextUrl.pathname}${nextUrl.search}`;
+    }
+    await nextAuthSignIn(provider, { redirectTo: target || "/" });
   }, []);
 
   const signOutAccount = useCallback(async () => {
