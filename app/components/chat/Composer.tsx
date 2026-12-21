@@ -4,10 +4,12 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "re
 import { ArrowUp, FileText, Paperclip, Square, X } from "react-feather";
 import type { Attachment } from "@/lib/types";
 
-const MAX_FILE_BYTES = 100_000;
-const MAX_FILES = 3;
+const MAX_TEXT_BYTES = 120_000;
+const MAX_IMAGE_BYTES = 10_000_000;
+const MAX_IMAGE_DIM = 1600;
+const MAX_FILES = 4;
 const ACCEPT =
-  ".txt,.md,.csv,.tsv,.json,.html,.htm,.css,.js,.jsx,.mjs,.ts,.tsx,.py,.sql,.yaml,.yml,.xml,.svg,.sh,.java,.go,.rs,.c,.cpp,.h,.rb,.php,.log";
+  "image/png,image/jpeg,image/webp,image/gif,.txt,.md,.csv,.tsv,.json,.html,.htm,.css,.js,.jsx,.mjs,.ts,.tsx,.py,.sql,.yaml,.yml,.xml,.svg,.sh,.java,.go,.rs,.c,.cpp,.h,.rb,.php,.log";
 
 const LANGUAGE_BY_EXTENSION: Record<string, string> = {
   htm: "html", html: "html", js: "javascript", mjs: "javascript", jsx: "jsx", ts: "typescript", tsx: "tsx",
@@ -18,6 +20,44 @@ const LANGUAGE_BY_EXTENSION: Record<string, string> = {
 
 export function languageForFile(name: string): string {
   return LANGUAGE_BY_EXTENSION[name.split(".").pop()?.toLowerCase() ?? ""] ?? "";
+}
+
+/** Compress/resize images client-side so localStorage stays lean and multimodal calls are fast. */
+async function readImageAsDataUrl(file: File): Promise<{ dataUrl: string; mimeType: string }> {
+  const rawUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("Could not read image."));
+    reader.readAsDataURL(file);
+  });
+
+  if (file.type === "image/gif" && file.size < 1_500_000) {
+    return { dataUrl: rawUrl, mimeType: "image/gif" };
+  }
+
+  return await new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, MAX_IMAGE_DIM / Math.max(img.width || 1, img.height || 1));
+      if (scale === 1 && file.size < 500_000) {
+        resolve({ dataUrl: rawUrl, mimeType: file.type || "image/png" });
+        return;
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve({ dataUrl: rawUrl, mimeType: file.type || "image/png" });
+        return;
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const outMime = file.type === "image/png" && file.size < 1_000_000 ? "image/png" : "image/jpeg";
+      resolve({ dataUrl: canvas.toDataURL(outMime, 0.85), mimeType: outMime });
+    };
+    img.onerror = () => resolve({ dataUrl: rawUrl, mimeType: file.type || "image/png" });
+    img.src = rawUrl;
+  });
 }
 
 export interface ComposerHandle {
@@ -40,7 +80,7 @@ interface ComposerProps {
   autoFocus?: boolean;
 }
 
-/** Message composer shared by the home page and chat. */
+/** Message composer shared by the home page and chat (supports text files + vision images). */
 const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
   { value, onChange, onSubmit, onStop, streaming, disabled, placeholder, attachments, onAttachmentsChange, toolbar, size = "default", autoFocus },
   ref,
@@ -51,7 +91,6 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
   const [dragging, setDragging] = useState(false);
   const hero = size === "hero";
 
-  // Focus with the caret at the end, so text typed after a prefilled template follows it.
   useImperativeHandle(
     ref,
     () => ({
@@ -65,7 +104,6 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
     [],
   );
 
-  // Auto-grow the textarea with its content.
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
@@ -83,19 +121,33 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
     const next = [...attachments];
     for (const file of Array.from(files)) {
       if (next.length >= MAX_FILES) {
-        setError(`You can attach up to ${MAX_FILES} files.`);
+        setError(`You can attach up to ${MAX_FILES} files or images.`);
         break;
       }
-      if (file.size > MAX_FILE_BYTES) {
-        setError(`${file.name} is larger than ${MAX_FILE_BYTES / 1000} KB.`);
+      if (file.type.startsWith("image/") && ["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type)) {
+        if (file.size > MAX_IMAGE_BYTES) {
+          setError(`${file.name} is larger than 10 MB.`);
+          continue;
+        }
+        try {
+          const { dataUrl, mimeType } = await readImageAsDataUrl(file);
+          next.push({ name: file.name || "pasted-image.png", kind: "image", mimeType, content: dataUrl });
+        } catch {
+          setError(`Couldn't load image ${file.name}.`);
+        }
+        continue;
+      }
+
+      if (file.size > MAX_TEXT_BYTES) {
+        setError(`${file.name} is larger than ${MAX_TEXT_BYTES / 1000} KB.`);
         continue;
       }
       const content = await file.text();
       if (content.includes("\u0000")) {
-        setError(`${file.name} doesn't look like a text file.`);
+        setError(`${file.name} isn't a supported image or text file.`);
         continue;
       }
-      next.push({ name: file.name, language: languageForFile(file.name), content });
+      next.push({ name: file.name, kind: "text", language: languageForFile(file.name), content });
     }
     onAttachmentsChange(next);
   };
@@ -123,21 +175,36 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
     >
       {attachments.length > 0 && (
         <div className="flex flex-wrap gap-2 px-3 pt-3">
-          {attachments.map((file, index) => (
-            <span key={`${file.name}-${index}`} className="inline-flex max-w-[16rem] items-center gap-2 rounded-xl border border-line bg-elevated py-1.5 pl-2.5 pr-1.5 text-xs">
-              <FileText size={14} className="shrink-0 text-accent" />
-              <span className="truncate font-medium">{file.name}</span>
-              <span className="shrink-0 text-subtle">{(file.content.length / 1000).toFixed(1)} KB</span>
-              <button
-                type="button"
-                aria-label={`Remove ${file.name}`}
-                onClick={() => onAttachmentsChange(attachments.filter((_, i) => i !== index))}
-                className="rounded-md p-0.5 text-subtle hover:bg-surface hover:text-fg"
-              >
-                <X size={12} />
-              </button>
-            </span>
-          ))}
+          {attachments.map((file, index) =>
+            file.kind === "image" ? (
+              <div key={`${file.name}-${index}`} className="group relative h-16 w-16 overflow-hidden rounded-xl border border-line bg-elevated">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={file.content} alt={file.name} className="h-full w-full object-cover" />
+                <button
+                  type="button"
+                  aria-label={`Remove ${file.name}`}
+                  onClick={() => onAttachmentsChange(attachments.filter((_, i) => i !== index))}
+                  className="absolute right-1 top-1 rounded-full bg-black/65 p-0.5 text-white hover:bg-black"
+                >
+                  <X size={11} />
+                </button>
+              </div>
+            ) : (
+              <span key={`${file.name}-${index}`} className="inline-flex max-w-[16rem] items-center gap-2 rounded-xl border border-line bg-elevated py-1.5 pl-2.5 pr-1.5 text-xs">
+                <FileText size={14} className="shrink-0 text-accent" />
+                <span className="truncate font-medium">{file.name}</span>
+                <span className="shrink-0 text-subtle">{(file.content.length / 1000).toFixed(1)} KB</span>
+                <button
+                  type="button"
+                  aria-label={`Remove ${file.name}`}
+                  onClick={() => onAttachmentsChange(attachments.filter((_, i) => i !== index))}
+                  className="rounded-md p-0.5 text-subtle hover:bg-surface hover:text-fg"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            ),
+          )}
         </div>
       )}
 
@@ -149,7 +216,6 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
         disabled={disabled}
         onChange={e => onChange(e.target.value)}
         onKeyDown={e => {
-          // Enter sends; Shift+Enter adds a line. Ignore Enter while an IME (e.g. Chinese input) is composing.
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
             if (canSend) onSubmit();
@@ -174,8 +240,8 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
           onClick={() => fileRef.current?.click()}
           disabled={disabled}
           className="btn-icon"
-          aria-label="Attach a text file"
-          title="Attach a text file (code, CSV, Markdown…)"
+          aria-label="Attach an image or text file"
+          title="Attach image (PNG/JPG/WebP) or text file (code, CSV, Markdown…)"
         >
           <Paperclip size={17} />
         </button>
@@ -192,7 +258,14 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
         />
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">{toolbar}</div>
         {streaming ? (
-          <button key="stop" type="button" onClick={onStop} className="flex h-9 w-9 items-center justify-center rounded-full bg-fg text-surface transition-opacity hover:opacity-80" aria-label="Stop generating" title="Stop">
+          <button
+            key="stop"
+            type="button"
+            onClick={onStop}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-fg text-surface transition-opacity hover:opacity-80"
+            aria-label="Stop generating"
+            title="Stop"
+          >
             <Square size={14} fill="currentColor" />
           </button>
         ) : (

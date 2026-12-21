@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowDown, ArrowUpRight, Code, Edit, Sidebar } from "react-feather";
+import { ArrowDown, ArrowUpRight, Code, Download, Edit, Key, Sidebar } from "react-feather";
 import AgentAvatar from "../components/AgentAvatar";
 import ModelSelect from "../components/ModelSelect";
 import AgentDetailModal from "../components/agents/AgentDetailModal";
@@ -11,6 +11,7 @@ import ArtifactPanel, { ArtifactTab } from "../components/chat/ArtifactPanel";
 import Composer, { ComposerHandle } from "../components/chat/Composer";
 import ConversationList from "../components/chat/ConversationList";
 import MessageItem from "../components/chat/MessageItem";
+import QuickKeyModal from "../components/settings/QuickKeyModal";
 import { BUILTIN_AGENTS } from "@/lib/agents";
 import {
   buildShareUrl,
@@ -19,12 +20,16 @@ import {
   findAgent,
   getConversation,
   getDefaultAgent,
+  getProviderKeys,
   getSavedModel,
   listConversations,
   loadMessages,
   markAgentUsed,
+  providerHeaders,
+  refreshServerCatalog,
   saveMessages,
   saveModel,
+  shouldUseDirectMode,
   takeLegacySelectedAgent,
   titleFromText,
   toggleFavorite,
@@ -32,12 +37,13 @@ import {
   useAgents,
   useConversations,
   useFavorites,
-  providerHeaders,
   useModelCatalog,
 } from "@/lib/agentStore";
 import { collectArtifacts } from "@/lib/artifacts";
-import { copyText } from "@/lib/clipboard";
-import { findModel, pickAvailableModel } from "@/lib/modelConfig";
+import { streamChatDirect } from "@/lib/browserDirect";
+import { copyText, downloadText, slugify } from "@/lib/clipboard";
+import { findModel, pickAvailableModel, resolveModel } from "@/lib/modelConfig";
+import { PROVIDERS, type ModelProvider } from "@/lib/providers";
 import { Agent, Attachment, ChatMessage, MODEL_PROVIDERS } from "@/lib/types";
 
 export default function ChatPage() {
@@ -81,13 +87,13 @@ function ChatApp() {
   const [panel, setPanel] = useState<{ key: string; tab: ArtifactTab } | null>(null);
   const [panelExpanded, setPanelExpanded] = useState(false);
   const [showAgentInfo, setShowAgentInfo] = useState(false);
+  const [quickKeyProvider, setQuickKeyProvider] = useState<ModelProvider | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
 
   const conversationIdRef = useRef<string | null>(null);
   const pendingSendRef = useRef<{ prompt: string; attachments?: Attachment[] } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-  // Bumped whenever the visible conversation changes so a finishing stream can't write into another one.
   const generationRef = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef(true);
@@ -97,7 +103,6 @@ function ChatApp() {
 
   // ---- Route → state ---------------------------------------------------------------
   useEffect(() => {
-    // Already showing this conversation (we just created it while sending).
     if (conversationParam && conversationParam === conversationIdRef.current) return;
 
     abortRef.current?.abort();
@@ -165,24 +170,31 @@ function ChatApp() {
     if (conversationIdRef.current) updateConversation(conversationIdRef.current, { model });
   };
 
-  // ---- Sending ----------------------------------------------------------------------
+  // ---- Sending (Zero-Trust Direct Mode with graceful Proxy fallback) ---------------
   const send = async (text: string, files: Attachment[], baseHistory: ChatMessage[]) => {
     const content = text.trim();
     if ((!content && !files.length) || streaming) return;
 
     let id = conversationIdRef.current;
     if (!id) {
-      const conversation = createConversation({ agentId: agent.id, model: conversationModel, title: titleFromText(content || files[0]?.name || agent.name) });
+      const conversation = createConversation({
+        agentId: agent.id,
+        model: conversationModel,
+        title: titleFromText(content || files[0]?.name || agent.name),
+      });
       id = conversation.id;
       conversationIdRef.current = id;
       setConversationId(id);
       router.replace(`/chat?c=${id}`);
     }
 
+    const resolvedConfig = resolveModel(modelId, undefined, extraModels)?.config ?? findModel(modelId, extraModels);
+    const provider = resolvedConfig?.modelProvider;
+    const useDirect = Boolean(provider && resolvedConfig && shouldUseDirectMode(provider));
+
     const now = new Date().toISOString();
     const history: ChatMessage[] = [...baseHistory, { role: "user", content, attachments: files.length ? files : undefined, createdAt: now }];
-    const placeholder: ChatMessage = { role: "assistant", content: "", model: modelId, createdAt: now };
-    // Artifacts in replaced replies (regenerate) should auto-open again.
+    const placeholder: ChatMessage = { role: "assistant", content: "", model: modelId, direct: useDirect, createdAt: now };
     seenArtifactsRef.current = new Set(Array.from(seenArtifactsRef.current).filter(key => Number(key.split(":")[0]) < history.length));
     setMessages([...history, placeholder]);
     saveMessages(id, history);
@@ -197,22 +209,23 @@ function ChatApp() {
     const generation = generationRef.current;
     let received = "";
     let servedBy = modelId;
+    let usedDirect = useDirect;
     let frame = 0;
-    // Batch UI updates to one per animation frame; streams can deliver hundreds of chunks per second.
+
     const scheduleFlush = () => {
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        if (generation === generationRef.current) setMessages(prev => replaceLast(prev, { content: received, model: servedBy }));
+        if (generation === generationRef.current) {
+          setMessages(prev => replaceLast(prev, { content: received, model: servedBy, direct: usedDirect }));
+        }
       });
     };
 
-    let final: ChatMessage;
-    try {
-      const provider = findModel(modelId, extraModels)?.modelProvider;
+    const runViaProxy = async () => {
+      usedDirect = false;
       const response = await fetch("/api/chat", {
         method: "POST",
-        // The visitor's own key for this provider, if they saved one in Settings.
         headers: { "Content-Type": "application/json", ...(provider ? providerHeaders(provider) : {}) },
         body: JSON.stringify({
           model: modelId,
@@ -223,7 +236,15 @@ function ChatApp() {
       });
       if (!response.ok || !response.body) {
         const data = await response.json().catch(() => null);
-        throw new Error(data?.message ?? `Request failed with status ${response.status}.`);
+        if (response.status === 503 || response.status === 401) {
+          refreshServerCatalog();
+        }
+        const err = new Error(data?.message ?? `Request failed with status ${response.status}.`) as Error & {
+          errorProvider?: ModelProvider;
+        };
+        if (data?.provider) err.errorProvider = data.provider;
+        else if (provider && (response.status === 401 || response.status === 503)) err.errorProvider = provider;
+        throw err;
       }
       servedBy = response.headers.get("X-Model") ?? modelId;
       const reader = response.body.getReader();
@@ -235,15 +256,52 @@ function ChatApp() {
         scheduleFlush();
       }
       received += decoder.decode();
-      final = { ...placeholder, content: received || "[The model returned an empty response.]", model: servedBy };
+    };
+
+    let final: ChatMessage;
+    try {
+      if (useDirect && provider && resolvedConfig) {
+        const entry = getProviderKeys()[provider];
+        try {
+          for await (const chunk of streamChatDirect({
+            config: resolvedConfig,
+            credentials: { provider, apiKey: entry?.key, baseURL: entry?.baseURL, region: entry?.region },
+            systemPrompt: agent.systemPrompt,
+            messages: history.filter(m => !m.error),
+            signal: controller.signal,
+          })) {
+            received += chunk;
+            scheduleFlush();
+          }
+        } catch (directError) {
+          // If browser CORS/network blocks a non-localhost direct call before any token arrived, fall back to proxy.
+          const isNetworkOrCors = directError instanceof TypeError;
+          if (isNetworkOrCors && !received && provider !== "ollama" && !controller.signal.aborted) {
+            await runViaProxy();
+          } else {
+            throw directError;
+          }
+        }
+      } else {
+        await runViaProxy();
+      }
+
+      final = { ...placeholder, content: received || "[The model returned an empty response.]", model: servedBy, direct: usedDirect };
     } catch (error) {
+      const errorProvider = (error as { errorProvider?: ModelProvider }).errorProvider ?? (provider && /key|401|403|not configured/i.test(String(error)) ? provider : undefined);
       final = controller.signal.aborted
-        ? { ...placeholder, content: received ? `${received}\n\n[Stopped]` : "[Stopped]", model: servedBy }
-        : { ...placeholder, content: error instanceof Error ? error.message : "Something went wrong.", error: true, model: servedBy };
+        ? { ...placeholder, content: received ? `${received}\n\n[Stopped]` : "[Stopped]", model: servedBy, direct: usedDirect }
+        : {
+            ...placeholder,
+            content: error instanceof Error ? error.message : "Something went wrong.",
+            error: true,
+            errorProvider,
+            model: servedBy,
+            direct: usedDirect,
+          };
     }
     if (frame) cancelAnimationFrame(frame);
 
-    // Save to the conversation that started the request, even if the user has moved on.
     saveMessages(id, [...history, final]);
     updateConversation(id, {}, { touch: true });
     if (generation === generationRef.current) {
@@ -256,7 +314,6 @@ function ChatApp() {
   const sendRef = useRef(send);
   sendRef.current = send;
 
-  // Prompts handed over from the home page or the use case gallery.
   useEffect(() => {
     if (!ready || !availabilityLoaded || streaming || !pendingSendRef.current) return;
     const pending = pendingSendRef.current;
@@ -271,6 +328,24 @@ function ChatApp() {
     if (lastUserIndex === -1) return;
     const lastUser = messages[lastUserIndex];
     send(lastUser.content, lastUser.attachments ?? [], messages.slice(0, lastUserIndex));
+  };
+
+  const editUserMessage = (index: number, nextContent: string) => {
+    const original = messages[index];
+    if (!original || original.role !== "user") return;
+    send(nextContent, original.attachments ?? [], messages.slice(0, index));
+  };
+
+  const exportMarkdown = () => {
+    if (!messages.length) return;
+    const title = currentConversation?.title ?? agent.name;
+    const lines = [`# ${title}`, "", `_Agent: ${agent.name}_`, ""];
+    for (const m of messages) {
+      if (m.error) continue;
+      lines.push(`## ${m.role === "user" ? "User" : agent.name}`, "", m.content, "");
+    }
+    downloadText(`${slugify(title)}.md`, lines.join("\n"), "text/markdown");
+    setToast("Exported chat as Markdown");
   };
 
   const newChat = useCallback(() => {
@@ -290,7 +365,6 @@ function ChatApp() {
   const artifactsByKey = useMemo(() => Object.fromEntries(artifacts.map(a => [a.key, a])), [artifacts]);
   const activeArtifact = panel ? artifactsByKey[panel.key] : undefined;
 
-  // Open new artifacts as they start streaming (code view), like Claude/LobeChat artifacts.
   useEffect(() => {
     if (!streaming) return;
     for (const artifact of artifacts) {
@@ -301,7 +375,6 @@ function ChatApp() {
     }
   }, [artifacts, streaming]);
 
-  // Switch to the live preview as soon as the open artifact's code is complete.
   useEffect(() => {
     if (!activeArtifact) return;
     const wasComplete = artifactCompleteRef.current[activeArtifact.key];
@@ -391,7 +464,12 @@ function ChatApp() {
           >
             <Sidebar size={17} />
           </button>
-          <button type="button" onClick={() => setShowAgentInfo(true)} className="flex min-w-0 items-center gap-2 rounded-xl px-1.5 py-1 text-left hover:bg-elevated" title="Agent details">
+          <button
+            type="button"
+            onClick={() => setShowAgentInfo(true)}
+            className="flex min-w-0 items-center gap-2 rounded-xl px-1.5 py-1 text-left hover:bg-elevated"
+            title="Agent details"
+          >
             <AgentAvatar avatar={agent.avatar} name={agent.name} background={agent.avatarBg} size={30} />
             <span className="min-w-0">
               <span className="block truncate text-sm font-semibold">{agent.name}</span>
@@ -400,6 +478,11 @@ function ChatApp() {
           </button>
           <div className="ml-auto flex items-center gap-1">
             <ModelSelect value={modelId} onChange={handleModelChange} catalog={catalog} align="right" className="hidden sm:block" />
+            {messages.length > 0 && (
+              <button type="button" className="btn-icon" onClick={exportMarkdown} aria-label="Export chat as Markdown" title="Export Markdown">
+                <Download size={16} />
+              </button>
+            )}
             {artifacts.length > 0 && (
               <button
                 type="button"
@@ -418,12 +501,15 @@ function ChatApp() {
         </header>
 
         {noProviders && (
-          <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
-            No model is set up yet.{" "}
-            <Link href="/settings" className="font-semibold underline underline-offset-2">
-              Add a free API key in Settings
-            </Link>{" "}
-            (Gemini, OpenRouter, Groq and others have free tiers) to start chatting.
+          <div className="flex flex-wrap items-center justify-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+            <span>No provider is connected yet (free tiers available, no credit card).</span>
+            <button
+              type="button"
+              onClick={() => setQuickKeyProvider("gemini")}
+              className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1 font-semibold text-white hover:bg-amber-700"
+            >
+              <Key size={12} /> Connect free key
+            </button>
           </div>
         )}
 
@@ -444,8 +530,8 @@ function ChatApp() {
                       <button
                         key={starter}
                         type="button"
-                        onClick={() => send(starter, [], [])}
-                        disabled={noProviders || streaming}
+                        onClick={() => (noProviders ? setQuickKeyProvider("gemini") : send(starter, [], []))}
+                        disabled={streaming}
                         className="group flex items-start justify-between gap-3 rounded-2xl border border-line bg-surface p-3.5 text-left text-sm shadow-card transition-colors hover:border-accent/40 hover:bg-elevated disabled:opacity-50"
                       >
                         {starter}
@@ -466,19 +552,27 @@ function ChatApp() {
                 message={message}
                 index={index}
                 agent={agent}
+                extraModels={extraModels}
                 isLast={index === messages.length - 1}
                 streaming={streaming && index === messages.length - 1}
                 artifacts={artifactsByKey}
                 activeArtifactKey={panel?.key ?? null}
                 onOpenArtifact={openArtifact}
                 onRegenerate={!streaming && index === messages.length - 1 ? regenerate : undefined}
+                onEditUserMessage={!streaming ? editUserMessage : undefined}
+                onConfigureKey={p => setQuickKeyProvider(p ?? "gemini")}
               />
             ))}
           </div>
         </div>
 
         {!atBottom && messages.length > 0 && (
-          <button type="button" onClick={scrollToBottom} className="absolute bottom-32 left-1/2 -translate-x-1/2 rounded-full border border-line bg-surface p-2 shadow-lift" aria-label="Scroll to latest">
+          <button
+            type="button"
+            onClick={scrollToBottom}
+            className="absolute bottom-32 left-1/2 -translate-x-1/2 rounded-full border border-line bg-surface p-2 shadow-lift"
+            aria-label="Scroll to latest"
+          >
             <ArrowDown size={16} />
           </button>
         )}
@@ -489,17 +583,16 @@ function ChatApp() {
               ref={composerRef}
               value={input}
               onChange={setInput}
-              onSubmit={submit}
+              onSubmit={() => (noProviders ? setQuickKeyProvider("gemini") : submit())}
               onStop={() => abortRef.current?.abort()}
               streaming={streaming}
-              disabled={noProviders}
               attachments={attachments}
               onAttachmentsChange={setAttachments}
-              placeholder={`Message ${agent.name}…`}
+              placeholder={noProviders ? "Connect a free API key to start chatting…" : `Message ${agent.name}…`}
               toolbar={<ModelSelect value={modelId} onChange={handleModelChange} catalog={catalog} direction="up" className="sm:hidden" />}
             />
             <p className="mt-2 hidden text-center text-[11px] text-subtle sm:block">
-              Enter to send · Shift+Enter for a new line · AI can make mistakes, so check important info.
+              Enter to send · Shift+Enter for new line · Paste images or drop files · AI can make mistakes.
             </p>
           </div>
         </div>
@@ -507,7 +600,11 @@ function ChatApp() {
 
       {/* Artifact panel: side-by-side on desktop, full screen on phones */}
       {panel && activeArtifact && (
-        <div className={`fixed inset-0 z-50 border-l border-line lg:static lg:z-auto ${panelExpanded ? "lg:flex-1" : "lg:w-[46%] lg:min-w-[420px] lg:max-w-[900px]"}`}>
+        <div
+          className={`fixed inset-0 z-50 border-l border-line lg:static lg:z-auto ${
+            panelExpanded ? "lg:flex-1" : "lg:w-[46%] lg:min-w-[420px] lg:max-w-[900px]"
+          }`}
+        >
           <ArtifactPanel
             artifacts={artifacts}
             activeKey={panel.key}
@@ -534,6 +631,21 @@ function ChatApp() {
           onStartChat={startWithPrompt}
           onShare={async () => {
             if (await copyText(buildShareUrl(agent))) setToast("Share link copied");
+          }}
+        />
+      )}
+
+      {quickKeyProvider && (
+        <QuickKeyModal
+          initialProvider={quickKeyProvider}
+          onClose={() => setQuickKeyProvider(null)}
+          onConnected={(connectedProvider, discovered) => {
+            const first =
+              discovered?.[0]?.model ??
+              catalog.models.find(m => m.modelProvider === connectedProvider && m.default)?.model ??
+              catalog.models.find(m => m.modelProvider === connectedProvider)?.model;
+            if (first) handleModelChange(first);
+            setToast(`Connected ${PROVIDERS[connectedProvider].label}`);
           }}
         />
       )}

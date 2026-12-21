@@ -2,10 +2,13 @@
 
 import { isValidElement, memo, useMemo } from "react";
 import ReactMarkdown, { Components } from "react-markdown";
+import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
 import { Artifact, splitMarkdown } from "@/lib/artifacts";
 import ArtifactCard from "./ArtifactCard";
 import CodeBlock from "./CodeBlock";
+import MermaidBlock from "./MermaidBlock";
 
 const markdownComponents: Components = {
   // Indented or list-nested code blocks that the fence splitter left in the text.
@@ -24,7 +27,7 @@ const markdownComponents: Components = {
 
 const TextBlock = memo(function TextBlock({ text }: { text: string }) {
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+    <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]} components={markdownComponents}>
       {text}
     </ReactMarkdown>
   );
@@ -38,7 +41,7 @@ interface MessageMarkdownProps {
   onOpenArtifact?: (key: string) => void;
 }
 
-/** Renders Markdown; fenced HTML/SVG documents become artifact cards. */
+/** Renders Markdown with GFM, LaTeX math (KaTeX), Mermaid diagrams, and HTML/SVG artifact cards. */
 export default function MessageMarkdown({ content, messageIndex, artifacts, activeArtifactKey, onOpenArtifact }: MessageMarkdownProps) {
   const segments = useMemo(() => splitMarkdown(content), [content]);
   let block = -1;
@@ -50,6 +53,9 @@ export default function MessageMarkdown({ content, messageIndex, artifacts, acti
         const artifact = artifacts?.[`${messageIndex}:${block}`];
         if (artifact && onOpenArtifact) {
           return <ArtifactCard key={i} artifact={artifact} active={activeArtifactKey === artifact.key} onOpen={onOpenArtifact} />;
+        }
+        if (segment.lang === "mermaid") {
+          return <MermaidBlock key={i} code={segment.code} closed={segment.closed} />;
         }
         return <CodeBlock key={i} lang={segment.lang} code={segment.code} />;
       })}
