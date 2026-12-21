@@ -1,11 +1,14 @@
 import type { NextRequest } from "next/server";
 import NextAuth, { type NextAuthConfig } from "next-auth";
+import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
 import GitHub from "next-auth/providers/github";
 import { DrizzleAdapter } from "@auth/drizzle-adapter";
+import { eq } from "drizzle-orm";
 import type { Provider } from "next-auth/providers";
 import { getDb, isDatabaseConfigured } from "@/lib/db";
 import { accounts, sessions, users, verificationTokens } from "@/lib/db/schema";
+import { validateEmail, verifyPassword } from "@/lib/server/password";
 
 export type OAuthLoginProvider = "google" | "github";
 
@@ -29,12 +32,52 @@ export function getConfiguredOAuthProviders(): OAuthLoginProvider[] {
   return list;
 }
 
+export function isCredentialsAuthEnabled(): boolean {
+  return isDatabaseConfigured();
+}
+
 export function isAuthConfigured(): boolean {
-  return getConfiguredOAuthProviders().length > 0;
+  return isCredentialsAuthEnabled() || getConfiguredOAuthProviders().length > 0;
 }
 
 function buildAuthConfig(req?: NextRequest): NextAuthConfig {
   const providers: Provider[] = [];
+  const db = getDb();
+
+  if (db) {
+    providers.push(
+      Credentials({
+        id: "credentials",
+        name: "TonyChat Account",
+        credentials: {
+          email: { label: "Email", type: "email" },
+          password: { label: "Password", type: "password" },
+        },
+        async authorize(credentials) {
+          const emailCheck = validateEmail(credentials?.email);
+          const password = typeof credentials?.password === "string" ? credentials.password : "";
+          if (!emailCheck.ok || !password) return null;
+
+          const activeDb = getDb();
+          if (!activeDb) return null;
+
+          const [row] = await activeDb.select().from(users).where(eq(users.email, emailCheck.email)).limit(1);
+          if (!row?.passwordHash) return null;
+
+          const valid = await verifyPassword(password, row.passwordHash);
+          if (!valid) return null;
+
+          return {
+            id: row.id,
+            name: row.name,
+            email: row.email,
+            image: row.image,
+          };
+        },
+      }),
+    );
+  }
+
   const google = googleCredentials();
   if (google) {
     providers.push(
@@ -54,7 +97,6 @@ function buildAuthConfig(req?: NextRequest): NextAuthConfig {
     );
   }
 
-  const db = getDb();
   const isHttps =
     req?.nextUrl?.protocol === "https:" ||
     req?.headers?.get("x-forwarded-proto") === "https" ||

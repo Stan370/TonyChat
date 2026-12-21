@@ -24,6 +24,8 @@ export const users = pgTable("user", {
   email: text("email").unique(),
   emailVerified: timestamp("emailVerified", { mode: "date" }),
   image: text("image"),
+  // Optional scrypt password hash for native TonyChat email/password accounts (never returned to clients).
+  passwordHash: text("password_hash"),
   // Extended TonyChat profile fields
   bio: text("bio"),
   preferredModel: text("preferred_model"),
