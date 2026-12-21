@@ -1,42 +1,55 @@
-import { Metadata } from 'next'
+import { Metadata } from "next";
+
+const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://tony-chat-nine.vercel.app").replace(/\/+$/, "");
 
 const defaultMetadata: Metadata = {
-  metadataBase: new URL('https://tony-chat-nine.vercel.app'),
+  metadataBase: new URL(SITE_URL),
   title: {
-    default: 'TonyChat - Your Personal and Business Chatbot',
-    template: '%s | TonyChat'
+    default: "TonyChat — Lightweight BYOK AI Agent & Live Artifact Studio",
+    template: "%s | TonyChat",
   },
-  description: 'TonyChat is an open-source, multifunctional Chatbot suitable for both personal and business purposes. It allows for customized chatbot deployment, easy model fine-tuning, and ensures safety and privacy.',
-  keywords: ['chatbot', 'AI', 'business chat', 'personal assistant', 'open source'],
-  authors: [{ name: 'TonyChat' }],
-  creator: 'TonyChat',
-  publisher: 'TonyChat',
-  robots: 'index, follow',
-  other: {
-    'google-adsense-account': 'ca-pub-3592614110969127'
-  },
+  description:
+    "Open-source, zero-database, bring-your-own-key AI workspace. Chat with Claude, GPT-6, Gemini 4, DeepSeek, Groq, OpenRouter, or local Ollama with live interactive HTML/SVG previews.",
+  keywords: [
+    "TonyChat",
+    "BYOK AI chat",
+    "open source AI workspace",
+    "live artifacts",
+    "Claude",
+    "GPT-6",
+    "Gemini 4",
+    "DeepSeek",
+    "OpenRouter",
+    "Ollama",
+  ],
+  authors: [{ name: "TonyChat Contributors" }],
+  creator: "TonyChat",
+  publisher: "TonyChat",
+  robots: "index, follow",
   openGraph: {
-    type: 'website',
-    locale: 'en_US',
-    url: 'https://www.tonychat.com',
-    siteName: 'TonyChat',
-    title: 'TonyChat - Your Personal and Business Chatbot',
-    description: 'Open-source multifunctional chatbot platform for personal and business use',
+    type: "website",
+    locale: "en_US",
+    url: SITE_URL,
+    siteName: "TonyChat",
+    title: "TonyChat — Lightweight BYOK AI Agent & Live Artifact Studio",
+    description:
+      "Open-source, zero-database, zero-trust BYOK AI workspace with instant playable HTML/SVG artifacts and free-tier model support.",
     images: [
       {
-        url: '/T_icon.png',
+        url: "/og-cover.jpg",
         width: 1200,
         height: 630,
-        alt: 'TonyChat Logo'
-      }
-    ]
+        alt: "TonyChat workspace preview",
+      },
+    ],
   },
   twitter: {
-    card: 'summary_large_image',
-    title: 'TonyChat - Your Personal and Business Chatbot',
-    description: 'Open-source multifunctional chatbot platform for personal and business use',
-    images: ['/T_icon.png']
-  }
-}
+    card: "summary_large_image",
+    title: "TonyChat — Lightweight BYOK AI Agent & Live Artifact Studio",
+    description:
+      "Open-source, zero-database, zero-trust BYOK AI workspace with live playable artifacts and free-tier model support.",
+    images: ["/og-cover.jpg"],
+  },
+};
 
-export default defaultMetadata 
+export default defaultMetadata;

@@ -1,3 +1,5 @@
+const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://tony-chat-nine.vercel.app").replace(/\/+$/, "");
+
 export default function JsonLd() {
   return (
     <script
@@ -6,21 +8,20 @@ export default function JsonLd() {
         __html: JSON.stringify({
           "@context": "https://schema.org",
           "@type": "WebApplication",
-          "name": "TonyChat",
-          "description": "Open-source multifunctional chatbot platform",
-          "applicationCategory": "BusinessApplication",
-          "operatingSystem": "All",
-          "offers": {
+          name: "TonyChat",
+          url: SITE_URL,
+          description:
+            "Open-source, zero-database, bring-your-own-key AI agent workspace with live interactive HTML/SVG artifact previews.",
+          applicationCategory: "DeveloperApplication",
+          operatingSystem: "All",
+          offers: {
             "@type": "Offer",
-            "price": "0",
-            "priceCurrency": "USD"
+            price: "0",
+            priceCurrency: "USD",
           },
-          "author": {
-            "@type": "Organization",
-            "name": "TonyChat"
-          }
-        })
+          license: "https://opensource.org/licenses/MIT",
+        }),
       }}
     />
-  )
-} 
+  );
+}
