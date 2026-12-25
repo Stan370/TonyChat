@@ -11,7 +11,7 @@ export default function JsonLd() {
           name: "TonyChat",
           url: SITE_URL,
           description:
-            "Open-source, zero-database, bring-your-own-key AI agent workspace with live interactive HTML/SVG artifact previews.",
+            "Open-source, bring-your-own-key AI agent workspace with zero database in guest mode (optional cloud sync; API keys stay local) and live interactive HTML/SVG artifact previews.",
           applicationCategory: "DeveloperApplication",
           operatingSystem: "All",
           offers: {

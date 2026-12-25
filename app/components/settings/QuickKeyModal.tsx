@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, CheckCircle, ExternalLink, Eye, EyeOff, Lock, LogIn, Shield, X } from "react-feather";
+import { AlertTriangle, CheckCircle, ExternalLink, Eye, EyeOff, Lock, LogIn, Server, Shield, X } from "react-feather";
 import Modal from "../ui/Modal";
+import OllamaSetupGuide from "./OllamaSetupGuide";
 import TrustModal from "./TrustModal";
 import { getKeyStorageMode, getProviderKeys, setKeyStorageMode, setProviderKey } from "@/lib/agentStore";
 import { verifyKeyDirect } from "@/lib/browserDirect";
@@ -237,6 +238,8 @@ export default function QuickKeyModal({
               </div>
             )}
 
+            {provider === "ollama" && <OllamaSetupGuide />}
+
             <div className="rounded-xl border border-line bg-canvas p-3 text-xs leading-5 text-muted">
               <p>{info.freeNote}</p>
               {pendingModel && (
@@ -336,7 +339,7 @@ export default function QuickKeyModal({
 
             {/* Zero-Trust & storage options */}
             <div className="space-y-2 rounded-xl border border-line bg-surface p-3 text-xs">
-              {info.browserDirect && (
+              {info.browserDirect ? (
                 <label className="flex cursor-pointer items-start gap-2">
                   <input
                     type="checkbox"
@@ -352,6 +355,17 @@ export default function QuickKeyModal({
                     <span className="block text-muted">Requests go straight from your browser to {info.label}. Verify anytime in DevTools → Network.</span>
                   </span>
                 </label>
+              ) : (
+                <div className="flex items-start gap-2">
+                  <Server size={13} className="mt-0.5 shrink-0 text-subtle" />
+                  <span>
+                    <span className="block font-medium text-fg">Stateless Server Proxy (CORS-restricted API)</span>
+                    <span className="block text-muted">
+                      {info.label} restricts direct browser CORS requests, so TonyChat forwards calls statelessly via{" "}
+                      <code className="rounded bg-elevated px-1 font-mono text-[11px]">/api/chat</code> — your key is never logged or persisted.
+                    </span>
+                  </span>
+                </div>
               )}
               <label className="flex cursor-pointer items-start gap-2">
                 <input

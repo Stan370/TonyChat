@@ -71,10 +71,10 @@ export default function SignInModal({ initialMode = "signin", onClose }: SignInM
         <div className="space-y-4 overflow-y-auto px-5 py-5">
           <p className="text-sm text-muted">
             {credentialsEnabled
-              ? "Sign in or create a TonyChat account to save your profile and sync chats, custom agents & favorites across devices. Signing in is always optional."
+              ? "Guest mode runs with zero database in your browser. Sign in or create an optional TonyChat account to sync chats, custom agents & favorites across devices."
               : cloudSyncEnabled
-                ? `Sign in with ${providerLabel} to save your profile and sync chats, custom agents & favorites across devices. Signing in is always optional.`
-                : `Sign in with ${providerLabel} to save your TonyChat profile and session. Signing in is always optional.`}
+                ? `Guest mode runs with zero database in your browser. Sign in with ${providerLabel} optionally to sync chats, custom agents & favorites across devices.`
+                : `Guest mode runs with zero database in your browser. Sign in with ${providerLabel} optionally to save your TonyChat profile and session.`}
           </p>
 
           {loading ? (
@@ -145,8 +145,8 @@ export default function SignInModal({ initialMode = "signin", onClose }: SignInM
             <div className="flex items-start gap-2">
               <Shield size={14} className="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <span>
-                <b className="text-fg">Zero-Trust BYOK preserved:</b> Your LLM API keys stay strictly in this browser and are <b>never</b> uploaded to our
-                database.
+                <b className="text-fg">Zero-Trust BYOK preserved:</b> Guest mode uses zero database. Even with optional cloud sync enabled, your LLM API keys stay
+                strictly local in this browser and are <b>never</b> uploaded to any database.
               </span>
             </div>
             <div className="flex items-start gap-2">

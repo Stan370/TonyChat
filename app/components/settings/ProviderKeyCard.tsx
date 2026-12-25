@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, CheckCircle, ExternalLink, Eye, EyeOff, LogIn, Shield, Trash2 } from "react-feather";
+import { AlertTriangle, CheckCircle, ExternalLink, Eye, EyeOff, LogIn, Server, Shield, Trash2 } from "react-feather";
 import { PricingBadge } from "../ModelSelect";
+import OllamaSetupGuide from "./OllamaSetupGuide";
 import { getProviderKeys, getSavedModel, isProviderEntryConfigured, saveModel, setProviderKey, type ProviderKeyEntry } from "@/lib/agentStore";
 import { verifyKeyDirect } from "@/lib/browserDirect";
 import { modelRef, pickProviderDefaultModel, resolveModel } from "@/lib/modelConfig";
@@ -142,9 +143,16 @@ export default function ProviderKeyCard({ provider, entry, serverReady, highligh
               {entry?.authMethod === "oauth" && (
                 <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[11px] font-medium text-accent">OAuth · Revocable</span>
               )}
-              {(entry?.direct ?? info.browserDirect) && (
+              {(entry?.direct ?? info.browserDirect) ? (
                 <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                   <Shield size={11} /> Direct
+                </span>
+              ) : (
+                <span
+                  title="API restricts browser CORS — forwarded via stateless server proxy; API key is never logged or persisted."
+                  className="inline-flex items-center gap-1 rounded-md bg-elevated px-1.5 py-0.5 text-[11px] font-medium text-muted"
+                >
+                  <Server size={11} /> Stateless proxy
                 </span>
               )}
               <span className="inline-flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
@@ -201,6 +209,8 @@ export default function ProviderKeyCard({ provider, entry, serverReady, highligh
           </div>
         </div>
       )}
+
+      {provider === "ollama" && <OllamaSetupGuide />}
 
       <div className="mt-4 space-y-2.5">
         {info.customBaseUrl && (
@@ -295,7 +305,7 @@ export default function ProviderKeyCard({ provider, entry, serverReady, highligh
                 <ExternalLink size={12} />
               </a>
             )}
-            {info.browserDirect && (
+            {info.browserDirect ? (
               <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted">
                 <input
                   type="checkbox"
@@ -306,6 +316,14 @@ export default function ProviderKeyCard({ provider, entry, serverReady, highligh
                 />
                 <span>Direct from browser (Zero-Trust)</span>
               </label>
+            ) : (
+              <span
+                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-canvas px-2 py-0.5 text-[11px] text-muted"
+                title={`${info.label} does not allow direct browser CORS requests. TonyChat proxies requests statelessly in memory and never logs or persists your API key.`}
+              >
+                <Server size={11} className="shrink-0 text-subtle" />
+                CORS-restricted API · stateless server proxy (key never logged or stored)
+              </span>
             )}
           </div>
           {status.message && (

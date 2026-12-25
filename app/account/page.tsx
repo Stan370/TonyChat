@@ -164,7 +164,8 @@ function AccountContent() {
       <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
         <h1 className="text-3xl font-semibold tracking-tight">Account</h1>
         <p className="mt-1 text-sm text-muted">
-          Optional sign-in for profile &amp; cross-device sync. Your LLM API keys always stay strictly in your browser.
+          Guest mode runs with zero database. Sign in optionally for profile &amp; cross-device sync — your LLM API keys always stay strictly in your
+          browser.
         </p>
 
         {authError && (

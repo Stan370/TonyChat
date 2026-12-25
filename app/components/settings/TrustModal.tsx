@@ -38,8 +38,8 @@ export default function TrustModal({ onClose }: TrustModalProps) {
 
         <div className="space-y-4 overflow-y-auto px-5 py-4 text-sm">
           <p className="text-muted">
-            Storing raw API keys in any hosted web app raises legitimate concerns (hosted JS tampering or snooping browser extensions). TonyChat gives you
-            three progressive layers of control so you never have to rely on blind trust:
+            Guest mode runs with <b>zero database</b> (optional accounts sync only chats &amp; custom agents — API keys always stay local in your browser).
+            Because storing API keys in any hosted web app raises legitimate security questions, TonyChat gives you three verifiable layers of control:
           </p>
 
           {/* Layer 1 */}
@@ -116,6 +116,8 @@ export default function TrustModal({ onClose }: TrustModalProps) {
                 <code className="rounded bg-elevated px-1 py-0.5 font-mono text-[11px]">openrouter.ai</code>,{" "}
                 <code className="rounded bg-elevated px-1 py-0.5 font-mono text-[11px]">generativelanguage.googleapis.com</code>, or{" "}
                 <code className="rounded bg-elevated px-1 py-0.5 font-mono text-[11px]">api.anthropic.com</code> — never to TonyChat&apos;s server.
+                (CORS-restricted APIs — OpenAI, DeepSeek, xAI, Zhipu GLM, and SiliconFlow — route through{" "}
+                <code className="rounded bg-elevated px-1 py-0.5 font-mono text-[11px]">/api/chat</code> as a stateless proxy that never logs or stores keys.)
               </li>
               <li>
                 Inspect the exact open-source commit running on this deployment:

@@ -123,13 +123,13 @@ export default function SettingsPage() {
                 </>
               ) : (
                 <>
-                  <p className="font-semibold">Guest mode (local browser only)</p>
+                  <p className="font-semibold">Guest mode (zero database · local browser only)</p>
                   <p className="text-xs text-muted">
                     {credentialsEnabled
-                      ? "Create a TonyChat account or sign in to sync chats & custom agents across devices (keys stay local)."
+                      ? "Create an optional TonyChat account or sign in to sync chats & custom agents across devices (API keys always stay local)."
                       : cloudSyncEnabled
-                        ? `Sign in with ${formatProviderList(configuredProviders)} to sync chats & custom agents across devices (keys stay local).`
-                        : `Sign in with ${formatProviderList(configuredProviders)} to save your TonyChat profile & session (keys stay local).`}
+                        ? `Sign in with ${formatProviderList(configuredProviders)} optionally to sync chats & custom agents across devices (API keys always stay local).`
+                        : `Sign in with ${formatProviderList(configuredProviders)} optionally to save your TonyChat profile & session (API keys always stay local).`}
                   </p>
                 </>
               )}
@@ -170,7 +170,8 @@ export default function SettingsPage() {
           </div>
           <p className="mt-1 text-sm text-muted">
             Bring your own key — including free tiers from Google Gemini, OpenRouter, Groq &amp; Mistral (no credit card). With{" "}
-            <b>Direct from browser</b> enabled, requests go straight to the provider and your key never touches TonyChat&apos;s server.
+            <b>Direct from browser</b> enabled, requests go straight to the provider and your key never touches TonyChat&apos;s server. Providers that
+            block browser CORS (OpenAI, DeepSeek, xAI, Zhipu GLM, SiliconFlow) use a stateless server proxy that never logs or stores keys.
           </p>
 
           <div className="mt-3 rounded-2xl border border-line bg-surface px-4 py-3 text-sm">
@@ -296,7 +297,8 @@ export default function SettingsPage() {
         <section className="mt-10">
           <h2 className="text-lg font-semibold">Backup &amp; your data</h2>
           <p className="mt-1 text-sm text-muted">
-            Chats, custom agents and keys live only in this browser. Export a JSON backup anytime (API keys are never included in backups).
+            In guest mode, chats, custom agents and API keys live strictly in this browser with zero database (signing in optionally syncs chats &amp;
+            agents while API keys remain local only). Export a JSON backup anytime — API keys are never included.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" className="btn-secondary" onClick={handleExport}>

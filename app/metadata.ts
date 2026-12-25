@@ -9,7 +9,7 @@ const defaultMetadata: Metadata = {
     template: "%s | TonyChat",
   },
   description:
-    "Open-source, zero-database, bring-your-own-key AI workspace. Chat with Claude, GPT-6, Gemini 4, DeepSeek, Groq, OpenRouter, or local Ollama with live interactive HTML/SVG previews.",
+    "Open-source, bring-your-own-key AI workspace with zero database in guest mode (optional cloud sync; API keys stay local). Chat with Claude, GPT-6, Gemini 4, DeepSeek, Groq, OpenRouter, or local Ollama with live interactive HTML/SVG previews.",
   keywords: [
     "TonyChat",
     "BYOK AI chat",
@@ -33,7 +33,7 @@ const defaultMetadata: Metadata = {
     siteName: "TonyChat",
     title: "TonyChat — Lightweight BYOK AI Agent & Live Artifact Studio",
     description:
-      "Open-source, zero-database, zero-trust BYOK AI workspace with instant playable HTML/SVG artifacts and free-tier model support.",
+      "Open-source, zero-trust BYOK AI workspace with zero database in guest mode (optional cloud sync), instant playable HTML/SVG artifacts, and free-tier model support.",
     images: [
       {
         url: "/og-cover.jpg",
@@ -47,7 +47,7 @@ const defaultMetadata: Metadata = {
     card: "summary_large_image",
     title: "TonyChat — Lightweight BYOK AI Agent & Live Artifact Studio",
     description:
-      "Open-source, zero-database, zero-trust BYOK AI workspace with live playable artifacts and free-tier model support.",
+      "Open-source, zero-trust BYOK AI workspace with zero database in guest mode (optional cloud sync), live playable artifacts, and free-tier model support.",
     images: ["/og-cover.jpg"],
   },
 };
