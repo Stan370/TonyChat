@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sales CSV Analytics Dashboard</title>
+<style>
+  :root {
+    --bg: #f6f8fc;
+    --card: #ffffff;
+    --ink: #0f172a;
+    --muted: #64748b;
+    --line: #e2e8f0;
+    --indigo: #4f46e5;
+    --indigo-soft: #eef2ff;
+    --teal: #0d9488;
+    --teal-soft: #f0fdfa;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+    --rose: #e11d48;
+    --rose-soft: #fff1f2;
+    --emerald: #059669;
+    --emerald-soft: #ecfdf5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { width: min(1120px, 100% - 28px); margin: 0 auto; padding: 20px 0 36px; }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .title-group h1 { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -.02em; display: flex; align-items: center; gap: 8px; }
+  .title-group p { margin: 3px 0 0; font-size: 13px; color: var(--muted); }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .btn {
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 8px 13px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: var(--ink);
+    cursor: pointer;
+    transition: background .15s, border-color .15s;
+  }
+  .btn:hover { background: #f1f5f9; border-color: #cbd5e1; }
+  .btn.primary { background: var(--indigo); color: #fff; border-color: var(--indigo); }
+  .btn.primary:hover { background: #4338ca; }
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 10px 14px;
+    margin-bottom: 16px;
+  }
+  .filter-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .filter-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-right: 2px; }
+  .pill {
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all .15s;
+  }
+  .pill:hover { color: var(--ink); border-color: #cbd5e1; }
+  .pill.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .seg {
+    margin-left: auto;
+    display: inline-flex;
+    background: #f1f5f9;
+    padding: 3px;
+    border-radius: 10px;
+    gap: 2px;
+  }
+  .seg button {
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    padding: 5px 11px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .seg button.active { background: var(--card); color: var(--indigo); box-shadow: 0 1px 3px rgba(15,23,42,.08); }
+
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 16px 18px;
+    box-shadow: 0 6px 20px -16px rgba(15, 23, 42, .25);
+  }
+  .kpi-label { font-size: 12px; font-weight: 600; color: var(--muted); display: flex; align-items: center; justify-content: space-between; }
+  .kpi-val { font-size: 26px; font-weight: 800; letter-spacing: -.02em; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .kpi-sub { font-size: 12px; margin-top: 4px; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .badge { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; }
+  .badge.up { background: var(--emerald-soft); color: var(--emerald); }
+  .badge.warn { background: var(--rose-soft); color: var(--rose); }
+  .badge.info { background: var(--indigo-soft); color: var(--indigo); }
+
+  .grid-main { display: grid; grid-template-columns: 1.55fr 1fr; gap: 14px; margin-bottom: 14px; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .card-head h2 { margin: 0; font-size: 15px; font-weight: 700; }
+  .legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .dot { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+
+  .chart-wrap { position: relative; width: 100%; }
+  svg.bar-svg { width: 100%; height: auto; display: block; overflow: visible; }
+  .tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: #0f172a;
+    color: #fff;
+    padding: 8px 10px;
+    border-radius: 10px;
+    font-size: 12px;
+    line-height: 1.4;
+    box-shadow: 0 10px 24px rgba(15, 23, 42, .25);
+    opacity: 0;
+    transform: translate(-50%, -105%);
+    transition: opacity .12s;
+    white-space: nowrap;
+    z-index: 10;
+  }
+  .tooltip.show { opacity: 1; }
+
+  .donut-row { display: flex; align-items: center; gap: 18px; }
+  .donut-list { flex: 1; display: grid; gap: 10px; }
+  .share-item { display: grid; gap: 4px; }
+  .share-top { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 600; }
+  .share-bar { height: 7px; border-radius: 999px; background: #f1f5f9; overflow: hidden; }
+  .share-fill { height: 100%; border-radius: 999px; transition: width .35s ease; }
+
+  .insight-box {
+    margin-top: 14px;
+    border-radius: 12px;
+    border: 1px solid #fde68a;
+    background: var(--amber-soft);
+    padding: 12px 14px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: #78350f;
+  }
+  .insight-box strong { color: #451a03; }
+
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); cursor: pointer; user-select: none; white-space: nowrap; }
+  th:hover { color: var(--ink); }
+  th.num, td.num { text-align: right; }
+  tr:last-child td { border-bottom: 0; }
+  tr.dip-row { background: #fff1f2; }
+
+  .csv-drawer {
+    display: none;
+    margin-bottom: 14px;
+  }
+  .csv-drawer.open { display: block; }
+  textarea {
+    width: 100%;
+    min-height: 130px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.5;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: #f8fafc;
+    color: var(--ink);
+    resize: vertical;
+  }
+  .drawer-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .err { color: var(--rose); font-size: 12px; font-weight: 600; }
+
+  @media (max-width: 860px) {
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-main { grid-template-columns: 1fr; }
+    .seg { margin-left: 0; }
+  }
+  @media (max-width: 480px) {
+    .kpis { grid-template-columns: 1fr; }
+    .donut-row { flex-direction: column; align-items: stretch; }
+    .donut-row svg { margin: 0 auto; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="title-group">
+      <h1><span>📈</span> Sales CSV Analytics Studio</h1>
+      <p>Interactive revenue &amp; anomaly dashboard — filter live or paste your own CSV data.</p>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn" id="btn-toggle-csv">Paste / Edit CSV</button>
+      <button type="button" class="btn primary" id="btn-export">Copy Summary</button>
+    </div>
+  </header>
+
+  <section class="card csv-drawer" id="csv-drawer" aria-label="CSV input">
+    <div class="card-head" style="margin-bottom:8px;">
+      <h2>Paste CSV (columns: month, product, region, units, revenue)</h2>
+      <div style="display:flex;gap:6px;">
+        <button type="button" class="btn" id="btn-sample-sales">Sales 2026 Sample</button>
+        <button type="button" class="btn" id="btn-sample-saas">SaaS MRR Sample</button>
+      </div>
+    </div>
+    <textarea id="csv-input" aria-label="CSV text"></textarea>
+    <div class="drawer-bar">
+      <span class="err" id="csv-error"></span>
+      <button type="button" class="btn primary" id="btn-apply-csv">Analyze CSV</button>
+    </div>
+  </section>
+
+  <div class="filters">
+    <div class="filter-group" id="product-filters">
+      <span class="filter-label">Product</span>
+    </div>
+    <div class="filter-group" id="region-filters">
+      <span class="filter-label">Region</span>
+    </div>
+    <div class="seg" role="tablist" aria-label="Metric">
+      <button type="button" role="tab" data-metric="revenue" class="active">Revenue ($)</button>
+      <button type="button" role="tab" data-metric="units">Units</button>
+    </div>
+  </div>
+
+  <section class="kpis" aria-label="Key metrics">
+    <div class="card">
+      <div class="kpi-label"><span>Total Revenue</span><span class="badge up" id="kpi-growth">+0%</span></div>
+      <div class="kpi-val" id="kpi-rev">$0</div>
+      <div class="kpi-sub" id="kpi-rev-sub">Across selected period</div>
+    </div>
+    <div class="card">
+      <div class="kpi-label"><span>Total Units</span><span class="badge info" id="kpi-asp">$0/unit</span></div>
+      <div class="kpi-val" id="kpi-units">0</div>
+      <div class="kpi-sub">Blended avg. selling price</div>
+    </div>
+    <div class="card">
+      <div class="kpi-label"><span>Fastest Grower</span><span class="badge up" id="kpi-fast-pct">+0%</span></div>
+      <div class="kpi-val" id="kpi-fast-name" style="font-size:20px;line-height:1.3;">—</div>
+      <div class="kpi-sub" id="kpi-fast-sub">First vs. latest month</div>
+    </div>
+    <div class="card">
+      <div class="kpi-label"><span>Largest MoM Dip</span><span class="badge warn" id="kpi-dip-pct">0%</span></div>
+      <div class="kpi-val" id="kpi-dip-name" style="font-size:18px;line-height:1.35;">None</div>
+      <div class="kpi-sub" id="kpi-dip-sub">Detected automatically</div>
+    </div>
+  </section>
+
+  <section class="grid-main">
+    <div class="card">
+      <div class="card-head">
+        <h2 id="chart-title">Monthly Revenue by Product</h2>
+        <div class="legend" id="chart-legend"></div>
+      </div>
+      <div class="chart-wrap">
+        <svg class="bar-svg" id="bar-chart" viewBox="0 0 600 250" role="img" aria-label="Monthly sales bar chart"></svg>
+        <div class="tooltip" id="tooltip"></div>
+      </div>
+    </div>
+
+    <div class="card" style="display:flex;flex-direction:column;">
+      <div class="card-head">
+        <h2>Mix &amp; Auto-Insights</h2>
+      </div>
+      <div class="donut-row">
+        <svg id="donut-chart" width="136" height="136" viewBox="0 0 136 136" role="img" aria-label="Product share donut"></svg>
+        <div class="donut-list" id="share-list"></div>
+      </div>
+      <div class="insight-box" id="insight-box"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Row-Level Breakdown</h2>
+      <span style="font-size:12px;color:var(--muted);" id="row-count">0 rows</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th data-sort="month">Month ↕</th>
+            <th data-sort="product">Product ↕</th>
+            <th data-sort="region">Region ↕</th>
+            <th data-sort="units" class="num">Units ↕</th>
+            <th data-sort="revenue" class="num">Revenue ↕</th>
+            <th class="num">MoM Δ</th>
+          </tr>
+        </thead>
+        <tbody id="table-body"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  const SAMPLE_SALES = `month,product,region,units,revenue
+2026-01,Aurora Lamp,North,120,7200
+2026-01,Aurora Lamp,South,95,5700
+2026-01,Nimbus Speaker,North,80,9600
+2026-01,Nimbus Speaker,South,60,7200
+2026-02,Aurora Lamp,North,135,8100
+2026-02,Aurora Lamp,South,110,6600
+2026-02,Nimbus Speaker,North,92,11040
+2026-02,Nimbus Speaker,South,75,9000
+2026-03,Aurora Lamp,North,140,8400
+2026-03,Aurora Lamp,South,70,4200
+2026-03,Nimbus Speaker,North,118,14160
+2026-03,Nimbus Speaker,South,96,11520
+2026-04,Aurora Lamp,North,150,9000
+2026-04,Aurora Lamp,South,82,4920
+2026-04,Nimbus Speaker,North,131,15720
+2026-04,Nimbus Speaker,South,110,13200`;
+
+  const SAMPLE_SAAS = `month,product,region,units,revenue
+2026-01,Pro Plan,NA,210,10290
+2026-01,Pro Plan,EU,140,6860
+2026-01,Team Plan,NA,45,8955
+2026-01,Team Plan,EU,28,5572
+2026-02,Pro Plan,NA,228,11172
+2026-02,Pro Plan,EU,154,7546
+2026-02,Team Plan,NA,54,10746
+2026-02,Team Plan,EU,35,6965
+2026-03,Pro Plan,NA,242,11858
+2026-03,Pro Plan,EU,122,5978
+2026-03,Team Plan,NA,66,13134
+2026-03,Team Plan,EU,44,8756
+2026-04,Pro Plan,NA,265,12985
+2026-04,Pro Plan,EU,148,7252
+2026-04,Team Plan,NA,79,15721
+2026-04,Team Plan,EU,56,11144`;
+
+  const PALETTE = ["#4f46e5", "#0d9488", "#f59e0b", "#e11d48", "#0284c7", "#7c3aed"];
+  const $ = id => document.getElementById(id);
+  const fmtMoney = n => "$" + Math.round(n).toLocaleString("en-US");
+  const fmtNum = n => Math.round(n).toLocaleString("en-US");
+  const fmtPct = p => (p >= 0 ? "+" : "") + p.toFixed(1) + "%";
+
+  let rows = [];
+  let metric = "revenue";
+  let selectedProduct = "All";
+  let selectedRegion = "All";
+  let sortKey = "month";
+  let sortDir = 1;
+
+  function parseCsv(text) {
+    const lines = text.trim().split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    if (lines.length < 2) throw new Error("Need a header row and at least 1 data row.");
+    const headers = lines[0].split(",").map(h => h.trim().toLowerCase());
+    const idx = name => headers.indexOf(name);
+    const mi = idx("month"), pi = idx("product"), ri = idx("region"), ui = idx("units"), revi = idx("revenue");
+    if ([mi, pi, ri, ui, revi].some(i => i === -1)) {
+      throw new Error("CSV header must include: month, product, region, units, revenue");
+    }
+    const parsed = [];
+    for (let i = 1; i < lines.length; i++) {
+      const cols = lines[i].split(",").map(c => c.trim());
+      if (cols.length < 5) continue;
+      const units = Number(cols[ui]);
+      const revenue = Number(cols[revi]);
+      if (!Number.isFinite(units) || !Number.isFinite(revenue)) continue;
+      parsed.push({ month: cols[mi], product: cols[pi], region: cols[ri], units, revenue });
+    }
+    if (!parsed.length) throw new Error("No valid numeric rows found.");
+    return parsed;
+  }
+
+  function unique(arr) { return Array.from(new Set(arr)); }
+
+  function renderFilterPills() {
+    const products = ["All", ...unique(rows.map(r => r.product))];
+    const regions = ["All", ...unique(rows.map(r => r.region))];
+    if (!products.includes(selectedProduct)) selectedProduct = "All";
+    if (!regions.includes(selectedRegion)) selectedRegion = "All";
+
+    const pf = $("product-filters");
+    pf.innerHTML = '<span class="filter-label">Product</span>';
+    products.forEach(p => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "pill" + (selectedProduct === p ? " active" : "");
+      b.textContent = p;
+      b.onclick = () => { selectedProduct = p; render(); };
+      pf.appendChild(b);
+    });
+
+    const rf = $("region-filters");
+    rf.innerHTML = '<span class="filter-label">Region</span>';
+    regions.forEach(r => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "pill" + (selectedRegion === r ? " active" : "");
+      b.textContent = r;
+      b.onclick = () => { selectedRegion = r; render(); };
+      rf.appendChild(b);
+    });
+  }
+
+  function render() {
+    renderFilterPills();
+    const filtered = rows.filter(r =>
+      (selectedProduct === "All" || r.product === selectedProduct) &&
+      (selectedRegion === "All" || r.region === selectedRegion)
+    );
+    const months = unique(filtered.map(r => r.month)).sort();
+    const products = unique(filtered.map(r => r.product));
+    const allProducts = unique(rows.map(r => r.product));
+    const colorOf = p => PALETTE[allProducts.indexOf(p) % PALETTE.length];
+
+    const totalRev = filtered.reduce((s, r) => s + r.revenue, 0);
+    const totalUnits = filtered.reduce((s, r) => s + r.units, 0);
+    const asp = totalUnits ? totalRev / totalUnits : 0;
+
+    const firstMonthRev = filtered.filter(r => r.month === months[0]).reduce((s, r) => s + r.revenue, 0);
+    const lastMonthRev = filtered.filter(r => r.month === months[months.length - 1]).reduce((s, r) => s + r.revenue, 0);
+    const periodGrowth = firstMonthRev ? ((lastMonthRev - firstMonthRev) / firstMonthRev) * 100 : 0;
+
+    $("kpi-rev").textContent = fmtMoney(totalRev);
+    $("kpi-growth").textContent = fmtPct(periodGrowth);
+    $("kpi-growth").className = "badge " + (periodGrowth >= 0 ? "up" : "warn");
+    $("kpi-rev-sub").textContent = months.length > 1 ? `${months[0]} → ${months[months.length - 1]}` : (months[0] || "—");
+    $("kpi-units").textContent = fmtNum(totalUnits);
+    $("kpi-asp").textContent = fmtMoney(asp) + "/unit";
+
+    // Fastest growing product (first month vs last month)
+    let fastest = null;
+    for (const p of products) {
+      const a = filtered.filter(r => r.product === p && r.month === months[0]).reduce((s, r) => s + r.revenue, 0);
+      const b = filtered.filter(r => r.product === p && r.month === months[months.length - 1]).reduce((s, r) => s + r.revenue, 0);
+      if (a > 0) {
+        const g = ((b - a) / a) * 100;
+        if (!fastest || g > fastest.g) fastest = { product: p, g, a, b };
+      }
+    }
+    $("kpi-fast-name").textContent = fastest ? fastest.product : "—";
+    $("kpi-fast-pct").textContent = fastest ? fmtPct(fastest.g) : "0%";
+    $("kpi-fast-sub").textContent = fastest ? `${fmtMoney(fastest.a)} → ${fmtMoney(fastest.b)}` : "Need 2+ months";
+
+    // Largest MoM dip across product+region pairs
+    let worstDip = null;
+    const momMap = new Map();
+    const pairs = unique(filtered.map(r => `${r.product}|||${r.region}`));
+    for (const key of pairs) {
+      const [prod, reg] = key.split("|||");
+      const series = filtered.filter(r => r.product === prod && r.region === reg).sort((a, b) => a.month.localeCompare(b.month));
+      for (let i = 1; i < series.length; i++) {
+        const prev = series[i - 1], cur = series[i];
+        if (prev.revenue > 0) {
+          const pct = ((cur.revenue - prev.revenue) / prev.revenue) * 100;
+          momMap.set(`${cur.month}|${cur.product}|${cur.region}`, pct);
+          if (pct < 0 && (!worstDip || pct < worstDip.pct)) {
+            worstDip = { ...cur, prevRev: prev.revenue, pct };
+          }
+        }
+      }
+    }
+    if (worstDip) {
+      $("kpi-dip-name").textContent = `${worstDip.product} (${worstDip.region})`;
+      $("kpi-dip-pct").textContent = fmtPct(worstDip.pct);
+      $("kpi-dip-sub").textContent = `${worstDip.month}: ${fmtMoney(worstDip.prevRev)} → ${fmtMoney(worstDip.revenue)}`;
+    } else {
+      $("kpi-dip-name").textContent = "No dips";
+      $("kpi-dip-pct").textContent = "0%";
+      $("kpi-dip-sub").textContent = "Steady growth across rows";
+    }
+
+    // Grouped Bar Chart (inline SVG)
+    $("chart-title").textContent = `Monthly ${metric === "revenue" ? "Revenue ($)" : "Units"} by Product`;
+    const legendEl = $("chart-legend");
+    legendEl.innerHTML = products.map(p => `<span><i class="dot" style="background:${colorOf(p)}"></i>${p}</span>`).join("");
+
+    const svg = $("bar-chart");
+    const W = 600, H = 250, padL = 52, padR = 16, padT = 16, padB = 34;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const grouped = months.map(m => ({
+      month: m,
+      values: products.map(p => ({
+        product: p,
+        val: filtered.filter(r => r.month === m && r.product === p).reduce((s, r) => s + r[metric], 0),
+        rev: filtered.filter(r => r.month === m && r.product === p).reduce((s, r) => s + r.revenue, 0),
+        units: filtered.filter(r => r.month === m && r.product === p).reduce((s, r) => s + r.units, 0),
+      }))
+    }));
+    const maxVal = Math.max(10, ...grouped.flatMap(g => g.values.map(v => v.val))) * 1.15;
+
+    let svgHtml = "";
+    for (let t = 0; t <= 4; t++) {
+      const y = padT + plotH - (plotH * t) / 4;
+      const v = (maxVal * t) / 4;
+      const lbl = metric === "revenue" ? "$" + (v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + "k" : Math.round(v)) : Math.round(v);
+      svgHtml += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="${t === 0 ? "" : "3 3"}"/>`;
+      svgHtml += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#64748b">${lbl}</text>`;
+    }
+
+    const slotW = plotW / Math.max(1, months.length);
+    const barGap = 6;
+    const groupW = Math.min(slotW * 0.72, products.length * 46);
+    const barW = Math.max(14, (groupW - barGap * (products.length - 1)) / Math.max(1, products.length));
+
+    grouped.forEach((g, gi) => {
+      const cx = padL + gi * slotW + slotW / 2;
+      const startX = cx - (barW * products.length + barGap * (products.length - 1)) / 2;
+      g.values.forEach((item, bi) => {
+        const bh = (item.val / maxVal) * plotH;
+        const x = startX + bi * (barW + barGap);
+        const y = padT + plotH - bh;
+        svgHtml += `<rect class="bar" data-month="${g.month}" data-product="${item.product}" data-rev="${item.rev}" data-units="${item.units}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(2, bh).toFixed(1)}" rx="6" fill="${colorOf(item.product)}" style="cursor:pointer;transition:opacity .15s"/>`;
+      });
+      svgHtml += `<text x="${cx.toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#475569">${g.month}</text>`;
+    });
+    svg.innerHTML = svgHtml;
+
+    const tip = $("tooltip");
+    svg.querySelectorAll(".bar").forEach(bar => {
+      bar.addEventListener("mouseenter", e => {
+        const b = e.target;
+        const rect = svg.getBoundingClientRect();
+        const bRect = b.getBoundingClientRect();
+        tip.innerHTML = `<strong>${b.dataset.product}</strong> · ${b.dataset.month}<br>Revenue: <b>${fmtMoney(Number(b.dataset.rev))}</b> · Units: <b>${fmtNum(Number(b.dataset.units))}</b>`;
+        tip.style.left = (bRect.left - rect.left + bRect.width / 2) + "px";
+        tip.style.top = (bRect.top - rect.top) + "px";
+        tip.classList.add("show");
+      });
+      bar.addEventListener("mouseleave", () => tip.classList.remove("show"));
+    });
+
+    // Donut + Product share list
+    const totalsByProd = products.map(p => ({
+      product: p,
+      val: filtered.filter(r => r.product === p).reduce((s, r) => s + r[metric], 0),
+    })).sort((a, b) => b.val - a.val);
+    const grand = totalsByProd.reduce((s, x) => s + x.val, 0) || 1;
+    const R = 50, C = 2 * Math.PI * R;
+    let offset = 0;
+    let donutHtml = `<circle cx="68" cy="68" r="${R}" fill="none" stroke="#f1f5f9" stroke-width="18"/>`;
+    totalsByProd.forEach(item => {
+      const frac = item.val / grand;
+      const len = frac * C;
+      donutHtml += `<circle cx="68" cy="68" r="${R}" fill="none" stroke="${colorOf(item.product)}" stroke-width="18" stroke-dasharray="${len.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 68 68)"/>`;
+      offset += len;
+    });
+    donutHtml += `<text x="68" y="65" text-anchor="middle" font-size="11" fill="#64748b">Total</text>`;
+    donutHtml += `<text x="68" y="82" text-anchor="middle" font-size="13.5" font-weight="800" fill="#0f172a">${metric === "revenue" ? "$" + Math.round(grand / 1000) + "k" : fmtNum(grand)}</text>`;
+    $("donut-chart").innerHTML = donutHtml;
+
+    $("share-list").innerHTML = totalsByProd.map(item => {
+      const pct = (item.val / grand) * 100;
+      const label = metric === "revenue" ? fmtMoney(item.val) : fmtNum(item.val) + " units";
+      return `<div class="share-item">
+        <div class="share-top"><span>${item.product}</span><span>${label} (${pct.toFixed(0)}%)</span></div>
+        <div class="share-bar"><div class="share-fill" style="width:${pct.toFixed(1)}%;background:${colorOf(item.product)}"></div></div>
+      </div>`;
+    }).join("");
+
+    // Auto Insights
+    const parts = [];
+    if (fastest) parts.push(`<strong>Fastest growth:</strong> ${fastest.product} grew <strong>${fmtPct(fastest.g)}</strong> from ${months[0]} to ${months[months.length - 1]}.`);
+    if (worstDip) parts.push(`<strong>Anomaly detected:</strong> ${worstDip.product} in <strong>${worstDip.region}</strong> dropped <strong>${fmtPct(worstDip.pct)}</strong> in ${worstDip.month} (${fmtMoney(worstDip.prevRev)} → ${fmtMoney(worstDip.revenue)}).`);
+    parts.push(`<strong>Suggested action:</strong> Audit inventory, local promos, or channel stockouts for ${worstDip ? `${worstDip.product} (${worstDip.region})` : "underperforming segments"} while scaling supply for ${fastest ? fastest.product : "top sellers"}.`);
+    $("insight-box").innerHTML = parts.join("<br>");
+
+    // Sortable Table
+    const sorted = [...filtered].sort((a, b) => {
+      const av = a[sortKey], bv = b[sortKey];
+      return typeof av === "number" ? (av - bv) * sortDir : String(av).localeCompare(String(bv)) * sortDir;
+    });
+    $("row-count").textContent = `${sorted.length} rows`;
+    $("table-body").innerHTML = sorted.map(r => {
+      const mom = momMap.get(`${r.month}|${r.product}|${r.region}`);
+      const isDip = worstDip && r.month === worstDip.month && r.product === worstDip.product && r.region === worstDip.region;
+      const momCell = mom === undefined ? "—" : `<span class="badge ${mom >= 0 ? "up" : "warn"}">${fmtPct(mom)}</span>`;
+      return `<tr class="${isDip ? "dip-row" : ""}">
+        <td>${r.month}</td>
+        <td><span class="dot" style="background:${colorOf(r.product)};margin-right:6px"></span>${r.product}</td>
+        <td>${r.region}</td>
+        <td class="num">${fmtNum(r.units)}</td>
+        <td class="num"><b>${fmtMoney(r.revenue)}</b></td>
+        <td class="num">${momCell}</td>
+      </tr>`;
+    }).join("");
+  }
+
+  document.querySelectorAll(".seg button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".seg button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      metric = btn.dataset.metric;
+      render();
+    });
+  });
+
+  document.querySelectorAll("th[data-sort]").forEach(th => {
+    th.addEventListener("click", () => {
+      const k = th.dataset.sort;
+      if (sortKey === k) sortDir *= -1;
+      else { sortKey = k; sortDir = k === "revenue" || k === "units" ? -1 : 1; }
+      render();
+    });
+  });
+
+  $("btn-toggle-csv").addEventListener("click", () => $("csv-drawer").classList.toggle("open"));
+  $("btn-sample-sales").addEventListener("click", () => { $("csv-input").value = SAMPLE_SALES; $("csv-error").textContent = ""; });
+  $("btn-sample-saas").addEventListener("click", () => { $("csv-input").value = SAMPLE_SAAS; $("csv-error").textContent = ""; });
+  $("btn-apply-csv").addEventListener("click", () => {
+    try {
+      rows = parseCsv($("csv-input").value);
+      $("csv-error").textContent = "";
+      selectedProduct = "All";
+      selectedRegion = "All";
+      $("csv-drawer").classList.remove("open");
+      render();
+    } catch (err) {
+      $("csv-error").textContent = err.message;
+    }
+  });
+
+  $("btn-export").addEventListener("click", async () => {
+    const summary = `Sales Summary\nTotal Revenue: ${$("kpi-rev").textContent} (${$("kpi-growth").textContent})\nTotal Units: ${$("kpi-units").textContent}\nFastest Grower: ${$("kpi-fast-name").textContent} (${$("kpi-fast-pct").textContent})\nLargest Dip: ${$("kpi-dip-name").textContent} (${$("kpi-dip-pct").textContent})`;
+    try { await navigator.clipboard.writeText(summary); } catch (_) {}
+    const btn = $("btn-export");
+    const prev = btn.textContent;
+    btn.textContent = "Copied ✓";
+    setTimeout(() => (btn.textContent = prev), 1400);
+  });
+
+  $("csv-input").value = SAMPLE_SALES;
+  rows = parseCsv(SAMPLE_SALES);
+  render();
+})();
+</script>
+</body>
+</html>

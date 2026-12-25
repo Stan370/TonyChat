@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mortgage &amp; Amortization Calculator</title>
+<style>
+  :root {
+    --bg: #f5f7fa;
+    --card: #ffffff;
+    --ink: #0f172a;
+    --muted: #64748b;
+    --line: #e2e8f0;
+    --teal: #0f766e;
+    --teal-soft: #ccfbf1;
+    --indigo: #4f46e5;
+    --indigo-soft: #eef2ff;
+    --amber: #d97706;
+    --emerald: #059669;
+    --emerald-soft: #ecfdf5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { width: min(1080px, 100% - 28px); margin: 0 auto; padding: 20px 0 36px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 18px; }
+  header h1 { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -.02em; display: flex; align-items: center; gap: 8px; }
+  header p { margin: 3px 0 0; font-size: 13px; color: var(--muted); }
+  .layout { display: grid; grid-template-columns: 360px 1fr; gap: 16px; align-items: start; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 18px 20px;
+    box-shadow: 0 8px 24px -18px rgba(15, 23, 42, .25);
+  }
+  .field { margin-bottom: 15px; }
+  .field:last-child { margin-bottom: 0; }
+  .field-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; font-size: 13px; }
+  .field-top label { font-weight: 600; color: var(--ink); }
+  .field-val { font-weight: 800; font-variant-numeric: tabular-nums; color: var(--teal); font-size: 14px; }
+  input[type=range] {
+    width: 100%;
+    height: 6px;
+    accent-color: var(--teal);
+    cursor: pointer;
+  }
+  .terms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .term-btn {
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    padding: 8px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: var(--muted);
+    cursor: pointer;
+    transition: all .15s;
+  }
+  .term-btn.active { background: var(--teal); color: #fff; border-color: var(--teal); }
+  .check-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .check-row label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; font-weight: 600; color: var(--ink); }
+
+  .right { display: grid; gap: 14px; }
+  .summary-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; align-items: center; }
+  .monthly-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .monthly-num { font-size: 40px; font-weight: 900; letter-spacing: -.03em; line-height: 1.1; margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
+  .mini-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+  .mini {
+    background: #f8fafc;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 9px 11px;
+  }
+  .mini span { display: block; font-size: 11px; color: var(--muted); font-weight: 600; }
+  .mini b { display: block; margin-top: 2px; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+  .savings-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--emerald-soft);
+    color: var(--emerald);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .donut-wrap { display: flex; align-items: center; gap: 14px; justify-content: center; }
+  .donut-legend { display: grid; gap: 8px; font-size: 12.5px; }
+  .leg-item { display: flex; align-items: center; gap: 7px; }
+  .swatch { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+  .leg-item b { font-variant-numeric: tabular-nums; margin-left: auto; padding-left: 8px; }
+
+  .chart-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+  .chart-head h2 { margin: 0; font-size: 15px; font-weight: 700; }
+  .inspect {
+    font-size: 12px;
+    color: var(--muted);
+    background: #f8fafc;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 5px 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  .inspect b { color: var(--ink); }
+  svg.amort-svg { width: 100%; height: auto; display: block; }
+
+  .tabs { display: inline-flex; background: #f1f5f9; padding: 3px; border-radius: 10px; gap: 2px; }
+  .tabs button {
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    padding: 5px 11px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .tabs button.active { background: var(--card); color: var(--teal); box-shadow: 0 1px 3px rgba(15,23,42,.08); }
+  .table-wrap { max-height: 240px; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { font-size: 11px; text-transform: uppercase; color: var(--muted); position: sticky; top: 0; background: var(--card); }
+  tr.current-row { background: var(--emerald-soft); font-weight: 700; }
+
+  @media (max-width: 860px) {
+    .layout { grid-template-columns: 1fr; }
+    .summary-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1><span>🏠</span> Mortgage &amp; Amortization Calculator</h1>
+      <p>Adjust price, down payment, APR, and extra payments to see real payoff savings.</p>
+    </div>
+    <div class="savings-pill" id="savings-pill">Extra $200/mo saves $0</div>
+  </header>
+
+  <div class="layout">
+    <section class="card" aria-label="Loan parameters">
+      <div class="field">
+        <div class="field-top"><label for="price">Home price</label><span class="field-val" id="val-price">$480,000</span></div>
+        <input type="range" id="price" min="100000" max="1500000" step="5000" value="480000">
+      </div>
+      <div class="field">
+        <div class="field-top"><label for="down">Down payment</label><span class="field-val" id="val-down">20% ($96,000)</span></div>
+        <input type="range" id="down" min="0" max="60" step="1" value="20">
+      </div>
+      <div class="field">
+        <div class="field-top"><label for="rate">Interest rate (APR)</label><span class="field-val" id="val-rate">6.25%</span></div>
+        <input type="range" id="rate" min="2.5" max="10" step="0.05" value="6.25">
+      </div>
+      <div class="field">
+        <div class="field-top"><label>Loan term</label><span class="field-val" id="val-term">30 years</span></div>
+        <div class="terms" role="radiogroup" aria-label="Loan term">
+          <button type="button" class="term-btn" data-term="15">15 yr</button>
+          <button type="button" class="term-btn" data-term="20">20 yr</button>
+          <button type="button" class="term-btn active" data-term="30">30 yr</button>
+        </div>
+      </div>
+      <div class="field">
+        <div class="field-top"><label for="extra">Extra monthly payment</label><span class="field-val" id="val-extra">$200/mo</span></div>
+        <input type="range" id="extra" min="0" max="2000" step="50" value="200">
+      </div>
+      <div class="check-row">
+        <label><input type="checkbox" id="escrow" checked> Include est. tax (1.1%) &amp; insurance</label>
+      </div>
+    </section>
+
+    <div class="right">
+      <section class="card summary-grid" aria-label="Monthly payment breakdown">
+        <div>
+          <div class="monthly-label">Estimated Monthly Payment</div>
+          <div class="monthly-num" id="monthly-total">$0</div>
+          <div class="mini-stats">
+            <div class="mini"><span>Loan amount</span><b id="stat-loan">$0</b></div>
+            <div class="mini"><span>Total interest</span><b id="stat-interest">$0</b></div>
+            <div class="mini"><span>Payoff time</span><b id="stat-payoff">30 yr</b></div>
+            <div class="mini"><span>Total paid</span><b id="stat-total">$0</b></div>
+          </div>
+        </div>
+        <div class="donut-wrap">
+          <svg id="donut" width="132" height="132" viewBox="0 0 132 132" role="img" aria-label="Monthly breakdown"></svg>
+          <div class="donut-legend" id="donut-legend"></div>
+        </div>
+      </section>
+
+      <section class="card" aria-label="Amortization chart">
+        <div class="chart-head">
+          <h2>Amortization Curve &amp; Annual Principal vs. Interest</h2>
+          <div class="inspect" id="year-inspect">Hover chart to inspect any year</div>
+        </div>
+        <svg class="amort-svg" id="amort-chart" viewBox="0 0 640 225" role="img" aria-label="Amortization chart"></svg>
+      </section>
+
+      <section class="card" aria-label="Schedule and comparison">
+        <div class="chart-head">
+          <div class="tabs" role="tablist">
+            <button type="button" role="tab" data-view="compare" class="active">Compare Terms</button>
+            <button type="button" role="tab" data-view="schedule">Yearly Schedule</button>
+          </div>
+          <span style="font-size:12px;color:var(--muted);" id="table-note">Same price, down payment &amp; APR</span>
+        </div>
+        <div class="table-wrap" id="table-container"></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const fmt = n => "$" + Math.round(n).toLocaleString("en-US");
+  let termYears = 30;
+  let tableView = "compare";
+  let lastSchedule = [];
+
+  function simulate(principal, apr, years, extraMonthly) {
+    const r = apr / 100 / 12;
+    const n = years * 12;
+    const basePI = r === 0 ? principal / n : (principal * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
+    let balance = principal;
+    let totalInterest = 0;
+    let months = 0;
+    const yearly = [];
+    for (let y = 1; y <= years && balance > 0.01; y++) {
+      let yPrin = 0, yInt = 0;
+      for (let m = 0; m < 12 && balance > 0.01; m++) {
+        months++;
+        const interest = balance * r;
+        const paidPrin = Math.min(balance, Math.max(0, basePI - interest) + extraMonthly);
+        balance = Math.max(0, balance - paidPrin);
+        yInt += interest;
+        yPrin += paidPrin;
+        totalInterest += interest;
+      }
+      yearly.push({ year: y, principal: yPrin, interest: yInt, balance, cumInterest: totalInterest });
+    }
+    return { basePI, totalInterest, months, yearly };
+  }
+
+  function formatYearsMonths(months) {
+    const y = Math.floor(months / 12), m = months % 12;
+    return m ? `${y}y ${m}m` : `${y} yr`;
+  }
+
+  function render() {
+    const price = Number($("price").value);
+    const downPct = Number($("down").value);
+    const rate = Number($("rate").value);
+    const extra = Number($("extra").value);
+    const includeEscrow = $("escrow").checked;
+
+    const downAmt = (price * downPct) / 100;
+    const loan = Math.max(0, price - downAmt);
+    const monthlyTax = includeEscrow ? (price * 0.011) / 12 : 0;
+    const monthlyIns = includeEscrow ? Math.max(85, price * 0.0028 / 12) : 0;
+
+    $("val-price").textContent = fmt(price);
+    $("val-down").textContent = `${downPct}% (${fmt(downAmt)})`;
+    $("val-rate").textContent = rate.toFixed(2) + "%";
+    $("val-term").textContent = `${termYears} years`;
+    $("val-extra").textContent = extra ? fmt(extra) + "/mo" : "$0/mo";
+
+    const baseline = simulate(loan, rate, termYears, 0);
+    const actual = simulate(loan, rate, termYears, extra);
+    lastSchedule = actual.yearly;
+
+    const totalMonthly = actual.basePI + monthlyTax + monthlyIns + extra;
+    $("monthly-total").textContent = fmt(totalMonthly);
+    $("stat-loan").textContent = fmt(loan);
+    $("stat-interest").textContent = fmt(actual.totalInterest);
+    $("stat-payoff").textContent = formatYearsMonths(actual.months);
+    $("stat-total").textContent = fmt(loan + actual.totalInterest);
+
+    const savedInt = Math.max(0, baseline.totalInterest - actual.totalInterest);
+    const savedMonths = Math.max(0, baseline.months - actual.months);
+    const pill = $("savings-pill");
+    if (extra > 0 && savedInt > 100) {
+      pill.textContent = `Extra ${fmt(extra)}/mo saves ${fmt(savedInt)} & ${formatYearsMonths(savedMonths)}`;
+      pill.style.display = "inline-flex";
+    } else {
+      pill.textContent = "Add extra monthly payment to shave years off your loan";
+    }
+
+    // Donut
+    const segments = [
+      { label: "Principal & Interest", val: actual.basePI, color: "#0f766e" },
+      ...(includeEscrow ? [{ label: "Tax & Insurance", val: monthlyTax + monthlyIns, color: "#4f46e5" }] : []),
+      ...(extra > 0 ? [{ label: "Extra Principal", val: extra, color: "#f59e0b" }] : []),
+    ];
+    const sum = segments.reduce((s, x) => s + x.val, 0) || 1;
+    const R = 48, C = 2 * Math.PI * R;
+    let off = 0;
+    let dHtml = `<circle cx="66" cy="66" r="${R}" fill="none" stroke="#f1f5f9" stroke-width="16"/>`;
+    segments.forEach(seg => {
+      const len = (seg.val / sum) * C;
+      dHtml += `<circle cx="66" cy="66" r="${R}" fill="none" stroke="${seg.color}" stroke-width="16" stroke-dasharray="${len.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 66 66)"/>`;
+      off += len;
+    });
+    dHtml += `<text x="66" y="63" text-anchor="middle" font-size="10.5" fill="#64748b">Monthly</text>`;
+    dHtml += `<text x="66" y="79" text-anchor="middle" font-size="13" font-weight="800" fill="#0f172a">${fmt(totalMonthly)}</text>`;
+    $("donut").innerHTML = dHtml;
+    $("donut-legend").innerHTML = segments.map(s => `<div class="leg-item"><span class="swatch" style="background:${s.color}"></span><span>${s.label}</span><b>${fmt(s.val)}</b></div>`).join("");
+
+    // Amortization SVG Chart
+    const svg = $("amort-chart");
+    const W = 640, H = 225, padL = 56, padR = 16, padT = 16, padB = 30;
+    const pW = W - padL - padR, pH = H - padT - padB;
+    const maxY = Math.max(1000, loan);
+    const maxYr = termYears;
+    const xOf = yr => padL + ((yr - 1) / Math.max(1, maxYr - 1)) * pW;
+    const yOf = val => padT + pH - (val / maxY) * pH;
+
+    let chart = "";
+    for (let i = 0; i <= 4; i++) {
+      const y = padT + pH - (pH * i) / 4;
+      const v = (maxY * i) / 4;
+      chart += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="${i === 0 ? "" : "3 3"}"/>`;
+      chart += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#64748b">$${Math.round(v / 1000)}k</text>`;
+    }
+
+    // Annual stacked mini-bars for Principal (teal) & Interest (indigo light) scaled to 35% of plot height
+    const maxAnnual = Math.max(1, ...actual.yearly.map(y => y.principal + y.interest));
+    const barW = Math.max(4, (pW / maxYr) * 0.56);
+    actual.yearly.forEach(item => {
+      const cx = xOf(item.year);
+      const totalH = ((item.principal + item.interest) / maxAnnual) * (pH * 0.34);
+      const prinH = (item.principal / (item.principal + item.interest || 1)) * totalH;
+      const intH = totalH - prinH;
+      chart += `<rect x="${(cx - barW / 2).toFixed(1)}" y="${(padT + pH - prinH).toFixed(1)}" width="${barW.toFixed(1)}" height="${prinH.toFixed(1)}" fill="#0f766e" opacity="0.28"/>`;
+      chart += `<rect x="${(cx - barW / 2).toFixed(1)}" y="${(padT + pH - prinH - intH).toFixed(1)}" width="${barW.toFixed(1)}" height="${intH.toFixed(1)}" fill="#4f46e5" opacity="0.24"/>`;
+    });
+
+    // Baseline dashed curve when extra payment > 0
+    if (extra > 0 && baseline.yearly.length) {
+      const basePts = [`${padL},${yOf(loan)}`, ...baseline.yearly.map(d => `${xOf(d.year).toFixed(1)},${yOf(d.balance).toFixed(1)}`)].join(" ");
+      chart += `<polyline fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="5 4" points="${basePts}"/>`;
+    }
+
+    // Actual balance area + curve
+    if (actual.yearly.length) {
+      const pts = [`${padL},${yOf(loan)}`, ...actual.yearly.map(d => `${xOf(d.year).toFixed(1)},${yOf(d.balance).toFixed(1)}`)];
+      const lastX = xOf(actual.yearly[actual.yearly.length - 1].year).toFixed(1);
+      chart += `<polygon fill="#0f766e" opacity="0.10" points="${padL},${padT + pH} ${pts.join(" ")} ${lastX},${padT + pH}"/>`;
+      chart += `<polyline fill="none" stroke="#0f766e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="${pts.join(" ")}"/>`;
+    }
+
+    // X-axis year ticks
+    const step = maxYr <= 15 ? 3 : 5;
+    for (let y = 1; y <= maxYr; y += step) {
+      chart += `<text x="${xOf(y).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#64748b">Yr ${y}</text>`;
+    }
+    chart += `<text x="${xOf(maxYr).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#64748b">Yr ${maxYr}</text>`;
+
+    // Interactive hover hit targets
+    const sliceW = pW / Math.max(1, actual.yearly.length);
+    actual.yearly.forEach((d, idx) => {
+      const x = xOf(d.year);
+      chart += `<rect class="yr-hit" data-idx="${idx}" x="${(x - sliceW / 2).toFixed(1)}" y="${padT}" width="${Math.max(8, sliceW).toFixed(1)}" height="${pH}" fill="transparent" style="cursor:crosshair"/>`;
+    });
+    svg.innerHTML = chart;
+
+    const showYear = d => {
+      $("year-inspect").innerHTML = `Year <b>${d.year}</b> · Bal: <b>${fmt(d.balance)}</b> · Prin: <b>${fmt(d.principal)}</b> · Int: <b>${fmt(d.interest)}</b>`;
+    };
+    if (actual.yearly.length) showYear(actual.yearly[Math.min(4, actual.yearly.length - 1)]);
+    svg.querySelectorAll(".yr-hit").forEach(hit => {
+      hit.addEventListener("mouseenter", () => {
+        const d = lastSchedule[Number(hit.dataset.idx)];
+        if (d) showYear(d);
+      });
+    });
+
+    // Bottom table: Compare Terms OR Yearly Schedule
+    if (tableView === "compare") {
+      $("table-note").textContent = "Same price, down payment, APR & extra payment";
+      const rowsHtml = [15, 20, 30].map(y => {
+        const s = simulate(loan, rate, y, extra);
+        return `<tr class="${y === termYears ? "current-row" : ""}">
+          <td>${y}-Year Fixed${y === termYears ? " (Active)" : ""}</td>
+          <td>${fmt(s.basePI + monthlyTax + monthlyIns + extra)}/mo</td>
+          <td>${formatYearsMonths(s.months)}</td>
+          <td>${fmt(s.totalInterest)}</td>
+          <td>${fmt(loan + s.totalInterest)}</td>
+        </tr>`;
+      }).join("");
+      $("table-container").innerHTML = `<table><thead><tr><th>Scenario</th><th>Monthly</th><th>Payoff</th><th>Total Interest</th><th>Total Paid</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;
+    } else {
+      $("table-note").textContent = `${actual.yearly.length} years until $0 balance`;
+      const rowsHtml = actual.yearly.map(d => `<tr>
+        <td>Year ${d.year}</td>
+        <td>${fmt(d.principal)}</td>
+        <td>${fmt(d.interest)}</td>
+        <td>${fmt(d.cumInterest)}</td>
+        <td><b>${fmt(d.balance)}</b></td>
+      </tr>`).join("");
+      $("table-container").innerHTML = `<table><thead><tr><th>Year</th><th>Principal</th><th>Interest</th><th>Cum. Interest</th><th>Ending Balance</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;
+    }
+  }
+
+  ["price", "down", "rate", "extra", "escrow"].forEach(id => $(id).addEventListener("input", render));
+  document.querySelectorAll(".term-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".term-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      termYears = Number(btn.dataset.term);
+      render();
+    });
+  });
+  document.querySelectorAll(".tabs button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tabs button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      tableView = btn.dataset.view;
+      render();
+    });
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PulseMetrics · Interactive SaaS Pricing &amp; ROI</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --ink: #0f172a;
+    --muted: #64748b;
+    --line: #e2e8f0;
+    --accent: #6366f1;
+    --accent-dark: #4f46e5;
+    --accent-soft: #eef2ff;
+    --green: #059669;
+    --green-soft: #ecfdf5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(ellipse at top, rgba(99, 102, 241, .10), transparent 55%), var(--bg);
+    color: var(--ink);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { width: min(1080px, 100% - 28px); margin: 0 auto; padding: 22px 0 40px; }
+  header { text-align: center; max-width: 680px; margin: 0 auto 18px; }
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--accent-soft);
+    color: var(--accent-dark);
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 4px 11px;
+    border-radius: 999px;
+    margin-bottom: 8px;
+  }
+  header h1 { margin: 0; font-size: clamp(22px, 3vw, 30px); font-weight: 850; letter-spacing: -.03em; }
+  header p { margin: 6px 0 0; font-size: 13.5px; color: var(--muted); }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 12px 18px;
+    margin-bottom: 18px;
+    box-shadow: 0 8px 24px -20px rgba(15, 23, 42, .3);
+  }
+  .billing-toggle { display: inline-flex; align-items: center; gap: 8px; background: #f1f5f9; padding: 4px; border-radius: 12px; }
+  .billing-toggle button {
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    padding: 7px 14px;
+    border-radius: 9px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .billing-toggle button.active { background: var(--card); color: var(--ink); box-shadow: 0 2px 6px rgba(15, 23, 42, .08); }
+  .save-badge { background: var(--green-soft); color: var(--green); font-size: 10.5px; font-weight: 800; padding: 2px 6px; border-radius: 999px; }
+
+  .seat-box { flex: 1; min-width: 220px; max-width: 420px; }
+  .seat-top { display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 4px; }
+  .seat-top b { color: var(--accent-dark); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+
+  .roi-pill {
+    background: var(--green-soft);
+    border: 1px solid #a7f3d0;
+    color: #065f46;
+    border-radius: 12px;
+    padding: 8px 13px;
+    font-size: 12px;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+  }
+  .roi-pill b { display: block; font-size: 14px; color: var(--green); }
+
+  .tiers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+  .tier {
+    position: relative;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    transition: transform .15s, box-shadow .15s;
+  }
+  .tier.popular {
+    border: 2px solid var(--accent);
+    box-shadow: 0 16px 36px -24px rgba(79, 70, 229, .45);
+  }
+  .pop-tag {
+    position: absolute;
+    top: -11px;
+    right: 18px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    padding: 3px 9px;
+    border-radius: 999px;
+  }
+  .tier h2 { margin: 0; font-size: 16px; font-weight: 800; }
+  .tier .desc { margin: 4px 0 12px; font-size: 12.5px; color: var(--muted); min-height: 34px; }
+  .price-row { display: flex; align-items: baseline; gap: 4px; font-variant-numeric: tabular-nums; }
+  .price { font-size: 34px; font-weight: 900; letter-spacing: -.03em; }
+  .per { font-size: 12.5px; color: var(--muted); }
+  .total-line { font-size: 12px; color: var(--accent-dark); font-weight: 600; margin-top: 3px; min-height: 18px; font-variant-numeric: tabular-nums; }
+  .cta {
+    margin-top: 14px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    padding: 10px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: #f8fafc;
+    color: var(--ink);
+    cursor: pointer;
+    transition: all .15s;
+  }
+  .cta:hover { background: #f1f5f9; }
+  .tier.popular .cta { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .tier.popular .cta:hover { background: var(--accent-dark); }
+  .cta.selected { background: var(--green) !important; border-color: var(--green) !important; color: #fff !important; }
+
+  .feats { list-style: none; margin: 14px 0 0; padding: 14px 0 0; border-top: 1px solid var(--line); display: grid; gap: 8px; font-size: 12.5px; color: #334155; }
+  .feats li { display: flex; align-items: start; gap: 8px; }
+  .chk { color: var(--green); font-weight: 900; flex-shrink: 0; }
+
+  .bottom { display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; }
+  .card h3 { margin: 0 0 10px; font-size: 14.5px; font-weight: 800; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: center; }
+  th:first-child, td:first-child { text-align: left; }
+  th { font-size: 11px; text-transform: uppercase; color: var(--muted); }
+  tr:last-child td { border-bottom: 0; }
+
+  details { border-bottom: 1px solid var(--line); padding: 8px 0; font-size: 12.5px; }
+  details:last-child { border-bottom: 0; }
+  summary { cursor: pointer; font-weight: 700; color: var(--ink); }
+  details p { margin: 6px 0 0; color: var(--muted); line-height: 1.5; }
+
+  @media (max-width: 860px) {
+    .tiers, .bottom { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">⚡ PulseMetrics Observability · Live Prototype</div>
+    <h1>Simple pricing that scales with your engineering team</h1>
+    <p>Toggle annual billing or drag the team seat slider to see live per-seat totals &amp; estimated debugging ROI.</p>
+  </header>
+
+  <section class="controls" aria-label="Pricing controls">
+    <div class="billing-toggle" role="tablist" aria-label="Billing interval">
+      <button type="button" role="tab" data-bill="monthly">Monthly</button>
+      <button type="button" role="tab" data-bill="annual" class="active">Annual <span class="save-badge">-20%</span></button>
+    </div>
+
+    <div class="seat-box">
+      <div class="seat-top">
+        <label for="seats">Team seats</label>
+        <b id="seats-label">8 engineers</b>
+      </div>
+      <input type="range" id="seats" min="1" max="50" step="1" value="8">
+    </div>
+
+    <div class="roi-pill" id="roi-box">
+      Est. debugging ROI
+      <b id="roi-val">$3,200/mo saved</b>
+    </div>
+  </section>
+
+  <section class="tiers" aria-label="Pricing plans">
+    <article class="tier">
+      <h2>Hobby</h2>
+      <p class="desc">For side projects, prototypes &amp; solo developers getting started.</p>
+      <div class="price-row"><span class="price">$0</span><span class="per">/ forever</span></div>
+      <div class="total-line">Up to 3 seats included</div>
+      <button type="button" class="cta" data-plan="Hobby">Start free</button>
+      <ul class="feats">
+        <li><span class="chk">✓</span> 100k trace spans / month</li>
+        <li><span class="chk">✓</span> 7-day log &amp; error retention</li>
+        <li><span class="chk">✓</span> Slack &amp; webhook alerts</li>
+      </ul>
+    </article>
+
+    <article class="tier popular">
+      <span class="pop-tag">Most Popular</span>
+      <h2>Pro Team</h2>
+      <p class="desc">Full distributed tracing, real-time dashboards &amp; root-cause alerts.</p>
+      <div class="price-row"><span class="price" id="pro-price">$24</span><span class="per">/ seat / mo</span></div>
+      <div class="total-line" id="pro-total">$192/mo billed annually</div>
+      <button type="button" class="cta" data-plan="Pro Team">Start 14-day Pro trial</button>
+      <ul class="feats">
+        <li><span class="chk">✓</span> 25M spans / month + live tail</li>
+        <li><span class="chk">✓</span> 90-day retention &amp; anomaly alerts</li>
+        <li><span class="chk">✓</span> GitHub commit blame &amp; PR links</li>
+      </ul>
+    </article>
+
+    <article class="tier">
+      <h2>Enterprise</h2>
+      <p class="desc">Dedicated cluster, SSO/SAML, custom retention &amp; 99.99% SLA.</p>
+      <div class="price-row"><span class="price" id="ent-price">$59</span><span class="per">/ seat / mo</span></div>
+      <div class="total-line" id="ent-total">$472/mo billed annually</div>
+      <button type="button" class="cta" data-plan="Enterprise">Request custom quote</button>
+      <ul class="feats">
+        <li><span class="chk">✓</span> Unlimited spans &amp; 1-year retention</li>
+        <li><span class="chk">✓</span> SAML SSO, SCIM &amp; audit logs</li>
+        <li><span class="chk">✓</span> Dedicated solutions engineer</li>
+      </ul>
+    </article>
+  </section>
+
+  <section class="bottom">
+    <div class="card">
+      <h3>Feature Comparison</h3>
+      <table>
+        <thead><tr><th>Capability</th><th>Hobby</th><th>Pro</th><th>Enterprise</th></tr></thead>
+        <tbody>
+          <tr><td>Live trace waterfall</td><td>✓</td><td>✓</td><td>✓</td></tr>
+          <tr><td>AI root-cause grouping</td><td>—</td><td>✓</td><td>✓</td></tr>
+          <tr><td>Data retention</td><td>7 days</td><td>90 days</td><td>365 days</td></tr>
+          <tr><td>SSO / SAML &amp; SOC2</td><td>—</td><td>—</td><td>✓</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>Frequently Asked Questions</h3>
+      <details open>
+        <summary>Can we switch between monthly and annual anytime?</summary>
+        <p>Yes — upgrade or switch billing intervals in 1 click and unused days are automatically prorated.</p>
+      </details>
+      <details>
+        <summary>Do read-only stakeholders count as paid seats?</summary>
+        <p>No. Unlimited viewer accounts are included free on Pro and Enterprise plans.</p>
+      </details>
+      <details>
+        <summary>What happens if we spike past our monthly span limit?</summary>
+        <p>We never drop production alerts. You get a 48-hour grace window with automatic smart sampling.</p>
+      </details>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const fmt = n => "$" + Math.round(n).toLocaleString("en-US");
+  let annual = true;
+
+  function render() {
+    const seats = Number($("seats").value);
+    const mult = annual ? 0.8 : 1;
+    const proUnit = Math.round(30 * mult);
+    const entUnit = Math.round(74 * mult);
+    const proTotal = proUnit * seats;
+    const entTotal = entUnit * seats;
+    const annualSaved = Math.round((30 - 24) * seats * 12);
+
+    $("seats-label").textContent = `${seats} ${seats === 1 ? "engineer" : "engineers"}`;
+    $("pro-price").textContent = fmt(proUnit);
+    $("ent-price").textContent = fmt(entUnit);
+    $("pro-total").textContent = annual
+      ? `${fmt(proTotal)}/mo billed annually (save ${fmt(annualSaved)}/yr)`
+      : `${fmt(proTotal)}/mo total · billed monthly`;
+    $("ent-total").textContent = annual
+      ? `${fmt(entTotal)}/mo billed annually`
+      : `${fmt(entTotal)}/mo total · billed monthly`;
+
+    // Assume ~4.5 hrs saved/engineer/mo at $95/hr minus Pro seat cost
+    const netSavings = Math.max(0, seats * 4.5 * 95 - proTotal);
+    $("roi-val").textContent = `${fmt(netSavings)}/mo net ROI`;
+  }
+
+  document.querySelectorAll(".billing-toggle button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".billing-toggle button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      annual = btn.dataset.bill === "annual";
+      render();
+    });
+  });
+
+  $("seats").addEventListener("input", render);
+
+  document.querySelectorAll(".cta").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".cta").forEach(b => {
+        b.classList.remove("selected");
+        if (b.dataset.orig) b.textContent = b.dataset.orig;
+      });
+      if (!btn.dataset.orig) btn.dataset.orig = btn.textContent;
+      btn.classList.add("selected");
+      btn.textContent = `Selected ${btn.dataset.plan} ✓`;
+    });
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
