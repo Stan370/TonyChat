@@ -62,8 +62,10 @@ export default function UseCaseGallery({
             role="tab"
             aria-selected={category === c.id}
             onClick={() => select(c.id)}
-            className={`shrink-0 rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
-              category === c.id ? "bg-fg text-surface" : "border border-line bg-surface text-muted hover:text-fg"
+            className={`shrink-0 rounded-full px-3.5 py-1.5 text-sm font-medium transition-all duration-300 ${
+              category === c.id
+                ? "bg-gradient-to-r from-indigo-600 via-fuchsia-500 to-sky-500 text-white shadow-card"
+                : "border border-line bg-surface/85 text-muted backdrop-blur-sm hover:-translate-y-0.5 hover:border-sky-400/50 hover:bg-gradient-to-r hover:from-sky-500/15 hover:to-fuchsia-500/15 hover:text-fg"
             }`}
           >
             {c.label}

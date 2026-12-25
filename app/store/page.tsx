@@ -132,8 +132,10 @@ function Marketplace() {
     <button
       type="button"
       onClick={() => setScope(value)}
-      className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm transition-colors ${
-        scope === value ? "bg-accent-soft font-medium text-accent" : "text-muted hover:bg-elevated hover:text-fg"
+      className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm transition-all duration-200 ${
+        scope === value
+          ? "bg-gradient-to-r from-indigo-500/20 via-fuchsia-500/16 to-sky-500/20 font-medium text-indigo-700 ring-1 ring-indigo-500/20 dark:text-sky-200 dark:ring-sky-400/20"
+          : "text-muted hover:bg-gradient-to-r hover:from-sky-500/12 hover:to-fuchsia-500/12 hover:text-fg"
       }`}
     >
       {icon}
@@ -196,8 +198,10 @@ function Marketplace() {
                   key={c.name}
                   type="button"
                   onClick={() => setCategory(c.name)}
-                  className={`flex w-full items-center justify-between rounded-xl px-3 py-1.5 text-sm transition-colors ${
-                    category === c.name ? "bg-elevated font-medium text-fg" : "text-muted hover:bg-elevated hover:text-fg"
+                  className={`flex w-full items-center justify-between rounded-xl px-3 py-1.5 text-sm transition-all duration-200 ${
+                    category === c.name
+                      ? "bg-surface/90 font-medium text-fg shadow-card ring-1 ring-indigo-500/20"
+                      : "text-muted hover:bg-gradient-to-r hover:from-sky-500/12 hover:to-fuchsia-500/12 hover:text-fg"
                   }`}
                 >
                   {c.name}
@@ -208,7 +212,16 @@ function Marketplace() {
           </aside>
           <div className="-mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:hidden">
             {(["all", "community", "favorites", "mine"] as Scope[]).map(s => (
-              <button key={s} type="button" onClick={() => setScope(s)} className={`shrink-0 rounded-full px-3 py-1.5 text-sm ${scope === s ? "bg-fg text-surface" : "border border-line bg-surface text-muted"}`}>
+              <button
+                key={s}
+                type="button"
+                onClick={() => setScope(s)}
+                className={`shrink-0 rounded-full px-3 py-1.5 text-sm transition-all duration-200 ${
+                  scope === s
+                    ? "bg-gradient-to-r from-indigo-600 via-fuchsia-500 to-sky-500 font-medium text-white shadow-card"
+                    : "border border-line bg-surface/85 text-muted hover:border-sky-400/50 hover:text-fg"
+                }`}
+              >
                 {s === "all" ? "All" : s === "community" ? "Community" : s === "favorites" ? `Favorites (${favorites.length})` : "Mine"}
               </button>
             ))}

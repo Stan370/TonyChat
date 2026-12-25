@@ -4,30 +4,30 @@
 
 /* Semantic color tokens (RGB triplets so Tailwind opacity modifiers work). */
 :root {
-  --canvas: 247 247 248;
+  --canvas: 245 247 255;
   --surface: 255 255 255;
-  --elevated: 241 241 244;
-  --line: 229 229 234;
-  --fg: 24 24 27;
-  --muted: 100 100 112;
-  --subtle: 150 150 160;
-  --accent: 124 58 237;
+  --elevated: 241 243 252;
+  --line: 224 228 242;
+  --fg: 20 22 36;
+  --muted: 88 94 118;
+  --subtle: 136 142 164;
+  --accent: 99 102 241;
   --accent-fg: 255 255 255;
-  --accent-soft: 237 233 254;
+  --accent-soft: 235 237 255;
   color-scheme: light;
 }
 
 .dark {
-  --canvas: 14 14 16;
-  --surface: 24 24 27;
-  --elevated: 36 36 41;
-  --line: 44 44 50;
-  --fg: 244 244 245;
-  --muted: 161 161 170;
-  --subtle: 113 113 122;
-  --accent: 139 92 246;
+  --canvas: 11 13 23;
+  --surface: 20 23 36;
+  --elevated: 31 35 54;
+  --line: 45 50 74;
+  --fg: 244 246 252;
+  --muted: 162 170 194;
+  --subtle: 114 122 148;
+  --accent: 129 140 248;
   --accent-fg: 255 255 255;
-  --accent-soft: 46 33 84;
+  --accent-soft: 42 40 88;
   color-scheme: dark;
 }
 
@@ -36,8 +36,50 @@ body {
   height: 100%;
 }
 
+/* Multi-hue ambient aurora canvas (light + dark) */
 body {
-  @apply bg-canvas text-fg antialiased;
+  @apply text-fg antialiased;
+  background-color: rgb(var(--canvas));
+  background-image:
+    radial-gradient(at 8% 10%, rgba(56, 189, 248, 0.24) 0px, transparent 46%),
+    radial-gradient(at 86% 8%, rgba(168, 85, 247, 0.22) 0px, transparent 44%),
+    radial-gradient(at 92% 76%, rgba(244, 114, 182, 0.22) 0px, transparent 46%),
+    radial-gradient(at 14% 88%, rgba(45, 212, 191, 0.20) 0px, transparent 48%),
+    linear-gradient(135deg, #f5f3ff 0%, #eef7ff 36%, #fdf2f8 70%, #ecfeff 100%);
+  background-attachment: fixed;
+}
+
+.dark body {
+  background-image:
+    radial-gradient(at 10% 10%, rgba(14, 165, 233, 0.24) 0px, transparent 46%),
+    radial-gradient(at 86% 12%, rgba(168, 85, 247, 0.25) 0px, transparent 46%),
+    radial-gradient(at 88% 82%, rgba(236, 72, 153, 0.20) 0px, transparent 46%),
+    radial-gradient(at 14% 85%, rgba(20, 184, 166, 0.18) 0px, transparent 48%),
+    linear-gradient(135deg, #090c18 0%, #110d24 42%, #0c1726 75%, #160e22 100%);
+}
+
+@keyframes aurora-drift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(18px, -12px, 0) scale(1.06);
+  }
+}
+
+.animate-aurora {
+  animation: aurora-drift 14s ease-in-out infinite;
+}
+
+.animate-aurora-slow {
+  animation: aurora-drift 19s ease-in-out infinite reverse;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-aurora,
+  .animate-aurora-slow {
+    animation: none;
+  }
 }
 
 /* Thin, unobtrusive scrollbars */
@@ -59,31 +101,103 @@ body {
 
 @layer components {
   .btn {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium transition-all duration-300 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50;
   }
+
+  /* Color-shifting gradient primary button (indigo -> fuchsia -> sky on hover) */
   .btn-primary {
-    @apply btn bg-accent text-accent-fg hover:bg-accent/90;
+    @apply btn text-white;
+    background-image: linear-gradient(120deg, #4f46e5 0%, #9333ea 35%, #ec4899 70%, #0ea5e9 100%);
+    background-size: 230% 230%;
+    background-position: 0% 50%;
+    box-shadow: 0 6px 18px -6px rgba(99, 102, 241, 0.55);
   }
+  .btn-primary:hover:not(:disabled) {
+    background-position: 100% 50%;
+    transform: translateY(-1px);
+    box-shadow: 0 6px 14px -6px rgba(236, 72, 153, 0.40), 0 2px 8px -4px rgba(14, 165, 233, 0.30);
+  }
+  .btn-primary:active:not(:disabled) {
+    transform: translateY(0);
+  }
+
+  /* Frosted secondary button with subtle multi-hue wash on hover */
   .btn-secondary {
-    @apply btn border border-line bg-surface text-fg hover:bg-elevated;
+    @apply btn border border-line bg-surface/85 text-fg backdrop-blur-sm;
   }
+  .btn-secondary:hover:not(:disabled) {
+    border-color: rgba(168, 85, 247, 0.45);
+    background-image: linear-gradient(125deg, rgba(56, 189, 248, 0.12), rgba(168, 85, 247, 0.12), rgba(244, 114, 182, 0.12));
+    box-shadow: 0 4px 10px -6px rgba(99, 102, 241, 0.25);
+  }
+
   .btn-ghost {
-    @apply btn text-muted hover:bg-elevated hover:text-fg;
+    @apply btn text-muted hover:text-fg;
   }
+  .btn-ghost:hover:not(:disabled) {
+    background-image: linear-gradient(120deg, rgba(56, 189, 248, 0.12), rgba(168, 85, 247, 0.12));
+  }
+
   .btn-icon {
-    @apply inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-elevated hover:text-fg disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50;
+    @apply inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted transition-all duration-200 hover:text-fg disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50;
   }
+  .btn-icon:hover:not(:disabled) {
+    background-image: linear-gradient(135deg, rgba(56, 189, 248, 0.16), rgba(168, 85, 247, 0.16), rgba(244, 114, 182, 0.14));
+  }
+
   .input {
-    @apply w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-fg placeholder:text-subtle focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20;
+    @apply w-full rounded-xl border border-line bg-surface/90 px-3 py-2 text-sm text-fg placeholder:text-subtle backdrop-blur-sm transition-all duration-200 focus:border-sky-500/60 focus:outline-none focus:ring-2 focus:ring-fuchsia-500/20;
   }
+
   .card {
-    @apply rounded-2xl border border-line bg-surface shadow-card;
+    @apply rounded-2xl border border-line/90 bg-surface/85 shadow-card backdrop-blur-md;
   }
+
+  /* Interactive card with smooth multi-hue border + surface glow color shift on hover */
+  .card-interactive {
+    @apply card relative overflow-hidden transition-all duration-300;
+  }
+  .card-interactive::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+    background: linear-gradient(
+      135deg,
+      rgba(56, 189, 248, 0.12) 0%,
+      rgba(168, 85, 247, 0.10) 48%,
+      rgba(244, 114, 182, 0.13) 100%
+    );
+  }
+  .card-interactive:hover {
+    transform: translateY(-2px);
+    border-color: rgba(168, 85, 247, 0.45);
+    box-shadow:
+      0 8px 18px -10px rgba(99, 102, 241, 0.26),
+      0 4px 10px -8px rgba(236, 72, 153, 0.20),
+      0 0 0 1px rgba(56, 189, 248, 0.22);
+  }
+  .card-interactive:hover::after {
+    opacity: 1;
+  }
+
+  /* Quick-action chip with lively gradient shift on hover */
   .chip {
-    @apply inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-sm text-muted transition-colors hover:border-accent/40 hover:text-fg;
+    @apply inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/85 px-3.5 py-1.5 text-sm font-medium text-muted shadow-card backdrop-blur-sm transition-all duration-300;
   }
+  .chip:hover {
+    color: rgb(var(--fg));
+    transform: translateY(-1px);
+    border-color: rgba(168, 85, 247, 0.45);
+    background-image: linear-gradient(120deg, rgba(56, 189, 248, 0.18), rgba(168, 85, 247, 0.16), rgba(244, 114, 182, 0.18));
+    box-shadow: 0 4px 10px -6px rgba(14, 165, 233, 0.32);
+  }
+
   .tag {
-    @apply inline-flex items-center rounded-md bg-elevated px-1.5 py-0.5 text-xs text-muted;
+    @apply inline-flex items-center rounded-md bg-elevated/90 px-1.5 py-0.5 text-xs text-muted;
   }
 }
 

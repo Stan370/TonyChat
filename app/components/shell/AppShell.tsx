@@ -27,7 +27,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex h-dvh overflow-hidden">
-      <nav aria-label="Main" className="hidden md:flex w-[68px] shrink-0 flex-col items-center gap-1 border-r border-line bg-surface py-3">
+      <nav aria-label="Main" className="hidden md:flex w-[68px] shrink-0 flex-col items-center gap-1 border-r border-line/80 bg-surface/75 py-3 backdrop-blur-xl">
         <Link href="/" className="mb-3" aria-label="TonyChat home">
           <Image src="/T_icon.png" alt="TonyChat" width={36} height={36} className="rounded-xl dark:invert" priority />
         </Link>
@@ -38,8 +38,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               key={href}
               href={href}
               aria-current={active ? "page" : undefined}
-              className={`group flex w-14 flex-col items-center gap-1 rounded-xl py-2 text-[11px] transition-colors ${
-                active ? "bg-accent-soft text-accent" : "text-muted hover:bg-elevated hover:text-fg"
+              className={`group flex w-14 flex-col items-center gap-1 rounded-xl py-2 text-[11px] font-medium transition-all duration-300 ${
+                active
+                  ? "bg-gradient-to-br from-indigo-500/20 via-fuchsia-500/18 to-sky-500/20 text-indigo-700 shadow-card ring-1 ring-indigo-500/25 dark:text-sky-200 dark:ring-sky-400/25"
+                  : "text-muted hover:-translate-y-0.5 hover:bg-gradient-to-br hover:from-sky-500/15 hover:via-fuchsia-500/15 hover:to-amber-500/10 hover:text-fg"
               }`}
             >
               <Icon size={20} />

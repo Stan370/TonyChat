@@ -156,9 +156,11 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
 
   return (
     <div
-      className={`relative rounded-3xl border bg-surface transition-colors ${
-        dragging ? "border-accent ring-4 ring-accent/15" : "border-line"
-      } ${hero ? "shadow-composer" : "shadow-card"} focus-within:border-accent/50`}
+      className={`relative rounded-3xl border bg-surface/90 backdrop-blur-xl transition-all duration-300 ${
+        dragging
+          ? "border-sky-500 ring-2 ring-sky-500/20"
+          : "border-line/90 hover:border-fuchsia-400/50 hover:shadow-[0_8px_20px_-12px_rgba(99,102,241,0.28),0_4px_12px_-10px_rgba(236,72,153,0.20)]"
+      } ${hero ? "shadow-composer" : "shadow-card"} focus-within:border-indigo-500/55 focus-within:ring-2 focus-within:ring-fuchsia-500/15`}
       onDragOver={e => {
         if (e.dataTransfer.types.includes("Files")) {
           e.preventDefault();
@@ -274,7 +276,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
             type="button"
             onClick={onSubmit}
             disabled={!canSend}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-accent text-accent-fg transition-all hover:bg-accent/90 disabled:bg-elevated disabled:text-subtle"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-r from-indigo-600 via-fuchsia-500 to-sky-500 bg-[length:200%_200%] bg-left text-white shadow-card transition-all duration-300 hover:bg-right hover:shadow-lift disabled:bg-none disabled:bg-elevated disabled:text-subtle disabled:shadow-none"
             aria-label="Send message"
             title="Send (Enter)"
           >

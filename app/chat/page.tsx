@@ -545,7 +545,7 @@ function ChatApp() {
   return (
     <div className="flex h-full">
       {/* Conversation list */}
-      <aside className={`hidden w-64 shrink-0 border-r border-line bg-surface ${listCollapsed ? "" : "lg:block"}`}>{conversationList()}</aside>
+      <aside className={`hidden w-64 shrink-0 border-r border-line/80 bg-surface/75 backdrop-blur-xl ${listCollapsed ? "" : "lg:block"}`}>{conversationList()}</aside>
       {mobileListOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-black/40 animate-fade-in" onClick={() => setMobileListOpen(false)} />
@@ -635,10 +635,10 @@ function ChatApp() {
                         type="button"
                         onClick={() => (noProviders ? setQuickKeyProvider("gemini") : send(starter, [], []))}
                         disabled={streaming}
-                        className="group flex items-start justify-between gap-3 rounded-2xl border border-line bg-surface p-3.5 text-left text-sm shadow-card transition-colors hover:border-accent/40 hover:bg-elevated disabled:opacity-50"
+                        className="group card-interactive flex items-start justify-between gap-3 p-3.5 text-left text-sm disabled:opacity-50"
                       >
-                        {starter}
-                        <ArrowUpRight size={15} className="mt-0.5 shrink-0 text-subtle group-hover:text-accent" />
+                        <span className="relative z-10">{starter}</span>
+                        <ArrowUpRight size={15} className="relative z-10 mt-0.5 shrink-0 text-subtle transition-colors group-hover:text-fuchsia-500 dark:group-hover:text-sky-300" />
                       </button>
                     ))}
                   </div>

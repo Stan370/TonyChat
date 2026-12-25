@@ -19,14 +19,19 @@ export default function AgentCard({ agent, favorite, onToggleFavorite, onOpen, v
   const model = resolveModel(agent.model)?.config;
   const featured = variant === "featured";
   return (
-    <div className="group card relative flex h-full flex-col p-4 transition-all hover:-translate-y-0.5 hover:shadow-lift">
-      {featured && <div className="pointer-events-none absolute inset-x-0 top-0 h-20 rounded-t-2xl opacity-70" style={{ background: agent.avatarBg }} />}
+    <div className="group card-interactive flex h-full flex-col p-4">
+      {featured && (
+        <div
+          className="pointer-events-none absolute inset-x-0 top-0 h-24 rounded-t-2xl opacity-80 transition-opacity duration-300 group-hover:opacity-100"
+          style={{ background: agent.avatarBg }}
+        />
+      )}
       <button type="button" onClick={onOpen} className="absolute inset-0 z-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50" aria-label={`Open ${agent.name}`} />
-      <div className="pointer-events-none relative flex items-start gap-3">
+      <div className="pointer-events-none relative z-10 flex items-start gap-3">
         <AgentAvatar avatar={agent.avatar} name={agent.name} background={agent.avatarBg ? `linear-gradient(${agent.avatarBg}, ${agent.avatarBg}), rgb(var(--surface))` : undefined} size={featured ? 56 : 48} />
         <div className="min-w-0 flex-1 pt-0.5">
           <div className="flex items-center gap-1.5">
-            <h3 className="truncate font-semibold">{agent.name}</h3>
+            <h3 className="truncate font-semibold transition-colors duration-200 group-hover:text-indigo-600 dark:group-hover:text-sky-300">{agent.name}</h3>
             {agent.community && (
               <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold text-accent">
                 <Users size={9} /> Community
@@ -51,8 +56,8 @@ export default function AgentCard({ agent, favorite, onToggleFavorite, onOpen, v
           <Heart size={16} fill={favorite ? "currentColor" : "none"} />
         </button>
       )}
-      <p className={`pointer-events-none relative mt-3 text-sm text-muted ${featured ? "line-clamp-3" : "line-clamp-2"}`}>{agent.description || "No description."}</p>
-      <div className="pointer-events-none relative mt-auto flex flex-wrap items-center gap-1.5 pt-3">
+      <p className={`pointer-events-none relative z-10 mt-3 text-sm text-muted ${featured ? "line-clamp-3" : "line-clamp-2"}`}>{agent.description || "No description."}</p>
+      <div className="pointer-events-none relative z-10 mt-auto flex flex-wrap items-center gap-1.5 pt-3">
         {agent.tags.slice(0, 3).map(tag => (
           <span key={tag} className="tag">{tag}</span>
         ))}

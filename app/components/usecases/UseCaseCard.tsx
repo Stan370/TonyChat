@@ -10,7 +10,7 @@ export default function UseCaseCard({ useCase, agent, onOpen }: { useCase: UseCa
     <button
       type="button"
       onClick={() => onOpen(useCase)}
-      className="group card flex flex-col overflow-hidden text-left transition-all hover:-translate-y-0.5 hover:shadow-lift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+      className="group card-interactive flex flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
     >
       <div className="relative aspect-[16/10] w-full overflow-hidden bg-elevated">
         {useCase.demo ? (
@@ -27,13 +27,13 @@ export default function UseCaseCard({ useCase, agent, onOpen }: { useCase: UseCa
           </div>
         )}
         {useCase.demo && (
-          <span className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur">
+          <span className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur transition-all duration-300 group-hover:bg-gradient-to-r group-hover:from-indigo-600 group-hover:via-fuchsia-500 group-hover:to-sky-500">
             <Play size={10} fill="currentColor" /> Playable example
           </span>
         )}
       </div>
-      <div className="flex flex-1 flex-col p-3.5">
-        <h3 className="font-semibold leading-snug">{useCase.title}</h3>
+      <div className="relative z-10 flex flex-1 flex-col p-3.5">
+        <h3 className="font-semibold leading-snug transition-colors duration-200 group-hover:text-indigo-600 dark:group-hover:text-sky-300">{useCase.title}</h3>
         <p className="mt-1 line-clamp-2 text-sm text-muted">{useCase.description}</p>
         {agent && (
           <div className="mt-auto flex items-center gap-1.5 pt-3 text-xs text-subtle">
