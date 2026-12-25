@@ -195,6 +195,10 @@ async function* iterateSSE(response: Response): AsyncGenerator<string> {
   }
 }
 
+function httpError(message: string, status: number): Error & { status: number } {
+  return Object.assign(new Error(message), { status });
+}
+
 /** Stream chat completion directly from the browser to the provider API. */
 export async function* streamChatDirect(params: {
   config: ModelProviderConfig;
@@ -232,7 +236,7 @@ export async function* streamChatDirect(params: {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => null);
-      throw new Error(err?.error?.message || `${info.label} returned HTTP ${res.status}.`);
+      throw httpError(err?.error?.message || `${info.label} returned HTTP ${res.status}.`, res.status);
     }
     let thinking = false;
     for await (const raw of iterateSSE(res)) {
@@ -280,7 +284,7 @@ export async function* streamChatDirect(params: {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => null);
-      throw new Error(err?.error?.message || `${info.label} returned HTTP ${res.status}.`);
+      throw httpError(err?.error?.message || `${info.label} returned HTTP ${res.status}.`, res.status);
     }
     let thinking = false;
     for await (const raw of iterateSSE(res)) {
@@ -327,7 +331,7 @@ export async function* streamChatDirect(params: {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => null);
-    throw new Error(err?.error?.message || err?.message || `${info.label} returned HTTP ${res.status}.`);
+    throw httpError(err?.error?.message || err?.message || `${info.label} returned HTTP ${res.status}.`, res.status);
   }
 
   let thinking = false;

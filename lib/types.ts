@@ -28,6 +28,10 @@ export interface Agent {
   featured?: boolean;
   /** True for agents created in this browser. */
   custom?: boolean;
+  /** True for community-contributed agents loaded from data/community-agents.json. */
+  community?: boolean;
+  /** Optional profile or GitHub URL for community authors. */
+  authorUrl?: string;
   createdAt?: string;
 }
 
@@ -58,6 +62,8 @@ export interface ChatMessage {
   /** True when produced directly from the browser (Zero-Trust mode). */
   direct?: boolean;
   error?: boolean;
+  /** Optional HTTP status when a provider/proxy error occurred (e.g. 429, 503). */
+  errorStatus?: number;
   /** Optional provider id when an auth/config error occurred, for inline quick-connect. */
   errorProvider?: ModelProvider;
   createdAt?: string;
@@ -100,6 +106,10 @@ export interface UseCase {
     /** Composer text used by "Remix" (the demo source is attached automatically). */
     remixPrompt: string;
   };
+  /** Optional community attribution when loaded from data/community-usecases.json. */
+  community?: boolean;
+  author?: string;
+  authorUrl?: string;
 }
 
 /** Body accepted by POST /api/chat and the legacy /api/chat/{provider} routes. */

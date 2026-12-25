@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, ChevronRight, Edit2, FileText, Key, RefreshCw, Shield } from "react-feather";
+import { AlertTriangle, ChevronRight, Edit2, FileText, Key, RefreshCw, Shield, Zap } from "react-feather";
 import AgentAvatar from "../AgentAvatar";
+import { PROVIDER_COLORS } from "../ModelSelect";
 import CopyButton from "./CopyButton";
 import MessageMarkdown from "./MessageMarkdown";
-import { modelLabel as labelFor } from "@/lib/modelConfig";
+import { isRetryableModelError, modelLabel as labelFor } from "@/lib/modelConfig";
 import type { Artifact } from "@/lib/artifacts";
-import type { ModelProvider } from "@/lib/providers";
+import { PROVIDERS, type ModelProvider } from "@/lib/providers";
 import { splitThinking } from "@/lib/thinking";
 import type { Agent, ChatMessage, ModelProviderConfig } from "@/lib/types";
 
@@ -24,6 +25,11 @@ interface MessageItemProps {
   onRegenerate?: () => void;
   onEditUserMessage?: (index: number, nextContent: string) => void;
   onConfigureKey?: (provider?: ModelProvider) => void;
+  /** Ready alternative models for 1-click switch & retry on 429/timeout/upstream errors. */
+  fallbackModels?: ModelProviderConfig[];
+  /** Unconfigured free providers offered as quick backups when rate-limited. */
+  fallbackConnectProviders?: ModelProvider[];
+  onSwitchModelAndRetry?: (model: string) => void;
 }
 
 function TypingDots() {
@@ -73,6 +79,9 @@ export default function MessageItem({
   onRegenerate,
   onEditUserMessage,
   onConfigureKey,
+  fallbackModels = [],
+  fallbackConnectProviders = [],
+  onSwitchModelAndRetry,
 }: MessageItemProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(message.content);
@@ -170,8 +179,13 @@ export default function MessageItem({
   const pending = streaming && !message.content;
   const modelLabel = message.model ? labelFor(message.model, extraModels) : undefined;
   const looksLikeKeyError = Boolean(
-    message.error && (message.errorProvider || /api key|not configured|not set up|rejected|rate limit/i.test(message.content)),
+    message.error && (message.errorProvider || /api key|not configured|not set up|rejected|401|403/i.test(message.content)),
   );
+  const looksRetryable = Boolean(message.error && isRetryableModelError(message.content, message.errorStatus));
+  const isRateLimit = Boolean(
+    message.error && (message.errorStatus === 429 || /429|rate[\s-]?limit|quota|too many requests/i.test(message.content)),
+  );
+  const showFallbackSwitch = Boolean(isLast && onSwitchModelAndRetry && (looksRetryable || fallbackModels.length > 0));
 
   return (
     <div className="group flex gap-3 animate-fade-in">
@@ -194,8 +208,48 @@ export default function MessageItem({
         ) : message.error ? (
           <div className="flex items-start gap-2 rounded-2xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200">
             <AlertTriangle size={16} className="mt-0.5 shrink-0" />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p>{message.content}</p>
+              {showFallbackSwitch && (fallbackModels.length > 0 || fallbackConnectProviders.length > 0) && (
+                <div className="mt-2.5 rounded-xl border border-red-200/80 bg-surface/80 p-2.5 text-xs text-fg dark:border-red-900/50 dark:bg-surface/40">
+                  <div className="mb-1.5 flex items-center gap-1 font-semibold text-fg">
+                    <Zap size={12} className="text-accent" />
+                    {isRateLimit
+                      ? "Hit a rate limit? Switch to a backup model & retry:"
+                      : "Switch to another model & retry in 1 click:"}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {fallbackModels.map(m => (
+                      <button
+                        key={m.model}
+                        type="button"
+                        onClick={() => onSwitchModelAndRetry?.(m.model)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg shadow-card transition-colors hover:border-accent/50 hover:bg-elevated"
+                      >
+                        <span className="h-1.5 w-1.5 rounded-full" style={{ background: PROVIDER_COLORS[m.modelProvider] }} />
+                        <span>{m.label}</span>
+                        <span className="text-[10px] text-subtle">{PROVIDERS[m.modelProvider].label}</span>
+                        {m.free && (
+                          <span className="rounded bg-emerald-500/15 px-1 text-[9px] font-semibold text-emerald-700 dark:text-emerald-300">
+                            FREE
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                    {onConfigureKey &&
+                      fallbackConnectProviders.map(p => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => onConfigureKey(p)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-dashed border-emerald-500/40 bg-emerald-500/5 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300"
+                        >
+                          <Key size={11} /> Add free {PROVIDERS[p].label}
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              )}
               <div className="mt-2 flex flex-wrap items-center gap-3">
                 {looksLikeKeyError && onConfigureKey && (
                   <button

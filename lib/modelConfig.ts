@@ -648,3 +648,93 @@ export function pickAvailableModel(
   const anyFallback = [...allModelConfigs, ...extra].find(matchesFilter);
   return anyFallback ?? allModelConfigs[0];
 }
+
+const RETRYABLE_HTTP_STATUSES = new Set([404, 408, 413, 429, 500, 502, 503, 504, 529]);
+const FREE_BACKUP_PROVIDER_ORDER: ModelProvider[] = ["openrouter", "gemini", "groq", "mistral", "zhipu", "siliconflow", "ollama"];
+
+/** True when a chat failure looks like a rate limit (429), timeout, overload, or unavailable model. */
+export function isRetryableModelError(message: string, status?: number): boolean {
+  if (typeof status === "number" && RETRYABLE_HTTP_STATUSES.has(status)) return true;
+  return /429|rate[\s-]?limit|quota|too many requests|timed?\s*out|timeout|overloaded|503|502|504|529|capacity|temporarily unavailable|upstream|not available/i.test(
+    message,
+  );
+}
+
+export interface FallbackModelSuggestions {
+  /** Ready alternative models the user can switch to & retry in 1 click. */
+  models: ModelProviderConfig[];
+  /** Unconfigured free-tier providers offered as a quick backup when few ready alternatives exist. */
+  connectProviders: ModelProvider[];
+}
+
+/**
+ * Recommend ready fallback models (prioritizing free models on other providers,
+ * then alternative free models on the same provider, then any other ready models)
+ * when the current model hits 429 rate limits, timeouts, or upstream failures.
+ */
+export function getFallbackModelSuggestions(
+  currentModelId: string | undefined,
+  catalog: {
+    models: ModelProviderConfig[];
+    availability: ProviderAvailability | null;
+    userAvailability?: ProviderAvailability | null;
+  },
+  limit = 3,
+): FallbackModelSuggestions {
+  const { models, availability, userAvailability } = catalog;
+  const resolved = currentModelId ? resolveModel(currentModelId, undefined, models)?.config : undefined;
+  const currentId = resolved?.model ?? currentModelId;
+  const failedProvider = resolved?.modelProvider;
+
+  const isReady = (provider: ModelProvider) => Boolean(userAvailability?.[provider] || availability?.[provider]);
+  const readyModels = models.filter(m => isReady(m.modelProvider) && m.model !== currentId && m.model !== currentModelId);
+
+  const picked: ModelProviderConfig[] = [];
+  const seen = new Set<string>();
+  const add = (candidate: ModelProviderConfig | undefined) => {
+    if (!candidate || seen.has(candidate.model) || picked.length >= limit) return;
+    seen.add(candidate.model);
+    picked.push(candidate);
+  };
+
+  // 1. Default/best ready free model from each OTHER free-tier provider first.
+  for (const provider of FREE_BACKUP_PROVIDER_ORDER) {
+    if (provider === failedProvider || !isReady(provider)) continue;
+    const providerFree = readyModels.filter(m => m.modelProvider === provider && m.free);
+    add(providerFree.find(m => m.default) ?? providerFree[0]);
+  }
+
+  // 2. Alternative ready free models on the SAME provider (e.g. another OpenRouter :free or Gemini Flash model).
+  if (failedProvider) {
+    const sameProviderFree = readyModels.filter(m => m.modelProvider === failedProvider && m.free);
+    const defaultFirst = [...sameProviderFree.filter(m => m.default), ...sameProviderFree.filter(m => !m.default)];
+    for (const m of defaultFirst) add(m);
+  }
+
+  // 3. Any other ready provider's default model (even paid/custom).
+  for (const provider of MODEL_PROVIDERS) {
+    if (provider === failedProvider || !isReady(provider)) continue;
+    const providerModels = readyModels.filter(m => m.modelProvider === provider);
+    add(providerModels.find(m => m.default) ?? providerModels[0]);
+  }
+
+  // 4. Fill remaining slots with additional ready free models across other providers, then any remaining ready models.
+  for (const provider of FREE_BACKUP_PROVIDER_ORDER) {
+    if (provider === failedProvider || !isReady(provider)) continue;
+    for (const m of readyModels.filter(m => m.modelProvider === provider && m.free)) add(m);
+  }
+  for (const m of readyModels) add(m);
+
+  // Suggest up to 2 unconfigured free-tier providers as quick backups when < 2 providers are ready.
+  const readyProviderCount = MODEL_PROVIDERS.filter(isReady).length;
+  const connectProviders: ModelProvider[] = [];
+  if (readyProviderCount < 2 || picked.length < 2) {
+    for (const p of ["openrouter", "gemini", "groq", "mistral"] as ModelProvider[]) {
+      if (p !== failedProvider && !isReady(p) && connectProviders.length < 2) {
+        connectProviders.push(p);
+      }
+    }
+  }
+
+  return { models: picked, connectProviders };
+}

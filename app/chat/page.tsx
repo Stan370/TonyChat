@@ -40,10 +40,11 @@ import {
   useModelCatalog,
   useSavedModel,
 } from "@/lib/agentStore";
-import { collectArtifacts } from "@/lib/artifacts";
+import { collectArtifacts, formatArtifactFixPrompt, type Artifact, type PreviewRuntimeError } from "@/lib/artifacts";
+import { buildArtifactShareUrl } from "@/lib/artifactShare";
 import { streamChatDirect } from "@/lib/browserDirect";
 import { copyText, downloadText, slugify } from "@/lib/clipboard";
-import { findModel, pickAvailableModel, pickProviderDefaultModel, resolveModel } from "@/lib/modelConfig";
+import { findModel, getFallbackModelSuggestions, pickAvailableModel, pickProviderDefaultModel, resolveModel } from "@/lib/modelConfig";
 import { PROVIDERS, type ModelProvider } from "@/lib/providers";
 import { Agent, Attachment, ChatMessage, MODEL_PROVIDERS } from "@/lib/types";
 
@@ -92,6 +93,7 @@ function ChatApp() {
   const [quickKeyProvider, setQuickKeyProvider] = useState<ModelProvider | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
+  const [shareBusy, setShareBusy] = useState(false);
 
   const conversationIdRef = useRef<string | null>(null);
   const pendingSendRef = useRef<{ prompt: string; attachments?: Attachment[] } | null>(null);
@@ -124,14 +126,20 @@ function ChatApp() {
       }
       const conversationAgent = findAgent(conversation.agentId) ?? getDefaultAgent();
       const stored = loadMessages(conversation.id);
+      const storedArtifacts = collectArtifacts(stored);
       conversationIdRef.current = conversation.id;
       setConversationId(conversation.id);
       setAgent(conversationAgent);
       setConversationModel(conversation.model);
       setMessages(stored);
-      seenArtifactsRef.current = new Set(collectArtifacts(stored).map(a => a.key));
+      seenArtifactsRef.current = new Set(storedArtifacts.map(a => a.key));
       setInput(conversation.draft?.text ?? "");
       setAttachments(conversation.draft?.attachments ?? []);
+      // If opening a newly remixed artifact conversation, open its live preview immediately.
+      if (conversation.draft && storedArtifacts.length > 0) {
+        const lastArt = storedArtifacts[storedArtifacts.length - 1];
+        setPanel({ key: lastArt.key, tab: lastArt.complete ? "preview" : "code" });
+      }
       if (conversation.draft) updateConversation(conversation.id, { draft: undefined });
       if (conversation.pendingPrompt !== undefined || conversation.pendingAttachments) {
         pendingSendRef.current = { prompt: conversation.pendingPrompt ?? "", attachments: conversation.pendingAttachments };
@@ -177,15 +185,17 @@ function ChatApp() {
   };
 
   // ---- Sending (Zero-Trust Direct Mode with graceful Proxy fallback) ---------------
-  const send = async (text: string, files: Attachment[], baseHistory: ChatMessage[]) => {
+  const send = async (text: string, files: Attachment[], baseHistory: ChatMessage[], overrideModel?: string) => {
     const content = text.trim();
     if ((!content && !files.length) || streaming) return;
+
+    const effectiveModelId = overrideModel || modelId;
 
     let id = conversationIdRef.current;
     if (!id) {
       const conversation = createConversation({
         agentId: agent.id,
-        model: conversationModel,
+        model: overrideModel ?? conversationModel,
         title: titleFromText(content || files[0]?.name || agent.name),
       });
       id = conversation.id;
@@ -194,13 +204,13 @@ function ChatApp() {
       router.replace(`/chat?c=${id}`);
     }
 
-    const resolvedConfig = resolveModel(modelId, undefined, extraModels)?.config ?? findModel(modelId, extraModels);
+    const resolvedConfig = resolveModel(effectiveModelId, undefined, extraModels)?.config ?? findModel(effectiveModelId, extraModels);
     const provider = resolvedConfig?.modelProvider;
     const useDirect = Boolean(provider && resolvedConfig && shouldUseDirectMode(provider));
 
     const now = new Date().toISOString();
     const history: ChatMessage[] = [...baseHistory, { role: "user", content, attachments: files.length ? files : undefined, createdAt: now }];
-    const placeholder: ChatMessage = { role: "assistant", content: "", model: modelId, direct: useDirect, createdAt: now };
+    const placeholder: ChatMessage = { role: "assistant", content: "", model: effectiveModelId, direct: useDirect, createdAt: now };
     seenArtifactsRef.current = new Set(Array.from(seenArtifactsRef.current).filter(key => Number(key.split(":")[0]) < history.length));
     setMessages([...history, placeholder]);
     saveMessages(id, history);
@@ -214,7 +224,7 @@ function ChatApp() {
     abortRef.current = controller;
     const generation = generationRef.current;
     let received = "";
-    let servedBy = modelId;
+    let servedBy = effectiveModelId;
     let usedDirect = useDirect;
     let frame = 0;
 
@@ -234,7 +244,7 @@ function ChatApp() {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(provider ? providerHeaders(provider) : {}) },
         body: JSON.stringify({
-          model: modelId,
+          model: effectiveModelId,
           systemPrompt: agent.systemPrompt,
           messages: history.filter(m => !m.error).map(({ role, content, attachments }) => ({ role, content, attachments })),
         }),
@@ -250,12 +260,14 @@ function ChatApp() {
         }
         const err = new Error(data?.message ?? `Request failed with status ${response.status}.`) as Error & {
           errorProvider?: ModelProvider;
+          status?: number;
         };
+        err.status = response.status;
         if (data?.provider) err.errorProvider = data.provider;
         else if (provider && (response.status === 401 || response.status === 503)) err.errorProvider = provider;
         throw err;
       }
-      servedBy = response.headers.get("X-Model") ?? modelId;
+      servedBy = response.headers.get("X-Model") ?? effectiveModelId;
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       while (true) {
@@ -297,13 +309,18 @@ function ChatApp() {
 
       final = { ...placeholder, content: received || "[The model returned an empty response.]", model: servedBy, direct: usedDirect };
     } catch (error) {
-      const errorProvider = (error as { errorProvider?: ModelProvider }).errorProvider ?? (provider && /key|401|403|not configured/i.test(String(error)) ? provider : undefined);
+      const errObj = error as { errorProvider?: ModelProvider; status?: number };
+      const errorStatus = typeof errObj?.status === "number" ? errObj.status : undefined;
+      const errorProvider =
+        errObj.errorProvider ??
+        (provider && (errorStatus === 401 || errorStatus === 403 || /key|401|403|not configured/i.test(String(error))) ? provider : undefined);
       final = controller.signal.aborted
         ? { ...placeholder, content: received ? `${received}\n\n[Stopped]` : "[Stopped]", model: servedBy, direct: usedDirect }
         : {
             ...placeholder,
             content: error instanceof Error ? error.message : "Something went wrong.",
             error: true,
+            errorStatus,
             errorProvider,
             model: servedBy,
             direct: usedDirect,
@@ -337,6 +354,75 @@ function ChatApp() {
     if (lastUserIndex === -1) return;
     const lastUser = messages[lastUserIndex];
     send(lastUser.content, lastUser.attachments ?? [], messages.slice(0, lastUserIndex));
+  };
+
+  const switchModelAndRetry = (nextModel: string) => {
+    handleModelChange(nextModel);
+    const lastUserIndex = messages.map(m => m.role).lastIndexOf("user");
+    if (lastUserIndex === -1) return;
+    const lastUser = messages[lastUserIndex];
+    const nextLabel = findModel(nextModel, extraModels)?.label ?? nextModel;
+    setToast(`Switched to ${nextLabel}`);
+    send(lastUser.content, lastUser.attachments ?? [], messages.slice(0, lastUserIndex), nextModel);
+  };
+
+  const restoreArtifactVersion = (target: Artifact) => {
+    if (streaming) return;
+    const id = conversationIdRef.current;
+    if (!id) return;
+    const now = new Date().toISOString();
+    const fenceLang = target.kind === "svg" ? "svg" : "html";
+    const nextMessages: ChatMessage[] = [
+      ...messages,
+      { role: "user", content: `Rollback "${target.title}" to v${target.version}.`, createdAt: now },
+      {
+        role: "assistant",
+        content:
+          `Restored **${target.title}** from v${target.version} as the active working version.\n\n` +
+          `\`\`\`${fenceLang}\n${target.code}\n\`\`\``,
+        createdAt: now,
+      },
+    ];
+    const nextArtifacts = collectArtifacts(nextMessages);
+    const restored = nextArtifacts[nextArtifacts.length - 1];
+    seenArtifactsRef.current = new Set(nextArtifacts.map(a => a.key));
+    saveMessages(id, nextMessages);
+    updateConversation(id, {}, { touch: true });
+    setMessages(nextMessages);
+    if (restored) setPanel({ key: restored.key, tab: "preview" });
+    setToast(`Restored v${target.version} as current (v${restored?.version ?? target.version})`);
+  };
+
+  const fixArtifactError = (target: Artifact, errors: PreviewRuntimeError[]) => {
+    if (streaming || !errors.length) return;
+    const prompt = formatArtifactFixPrompt(target, errors);
+    send(prompt, [], messages);
+  };
+
+  const shareArtifact = async (target: Artifact) => {
+    if (!target.complete || shareBusy) return;
+    setShareBusy(true);
+    try {
+      const { url, tooLarge } = await buildArtifactShareUrl(
+        {
+          title: target.title,
+          kind: target.kind,
+          code: target.code,
+          agentId: agent.id,
+        },
+        window.location.origin,
+      );
+      if (tooLarge) {
+        setToast("Artifact is too large for a URL — use Download instead");
+        return;
+      }
+      const ok = await copyText(url);
+      setToast(ok ? "Shareable artifact link copied (includes Remix)" : "Couldn't copy share link");
+    } catch {
+      setToast("Couldn't build share link");
+    } finally {
+      setShareBusy(false);
+    }
   };
 
   const editUserMessage = (index: number, nextContent: string) => {
@@ -425,6 +511,14 @@ function ChatApp() {
   const noProviders = availability !== null && !MODEL_PROVIDERS.some(p => availability[p]);
   const currentConversation = conversations.find(c => c.id === conversationId);
   const model = findModel(modelId, extraModels);
+  const lastMessage = messages[messages.length - 1];
+  const fallbackSuggestions = useMemo(
+    () =>
+      lastMessage?.error
+        ? getFallbackModelSuggestions(lastMessage.model ?? modelId, catalog, 3)
+        : { models: [], connectProviders: [] },
+    [lastMessage?.error, lastMessage?.model, modelId, catalog],
+  );
 
   const conversationList = (onClose?: () => void) => (
     <ConversationList
@@ -570,6 +664,9 @@ function ChatApp() {
                 onRegenerate={!streaming && index === messages.length - 1 ? regenerate : undefined}
                 onEditUserMessage={!streaming ? editUserMessage : undefined}
                 onConfigureKey={p => setQuickKeyProvider(p ?? "gemini")}
+                fallbackModels={index === messages.length - 1 && message.error ? fallbackSuggestions.models : undefined}
+                fallbackConnectProviders={index === messages.length - 1 && message.error ? fallbackSuggestions.connectProviders : undefined}
+                onSwitchModelAndRetry={!streaming && index === messages.length - 1 ? switchModelAndRetry : undefined}
               />
             ))}
           </div>
@@ -626,6 +723,11 @@ function ChatApp() {
               setPanel(null);
               setPanelExpanded(false);
             }}
+            streaming={streaming}
+            onRestoreVersion={restoreArtifactVersion}
+            onFixError={fixArtifactError}
+            onShare={shareArtifact}
+            shareBusy={shareBusy}
           />
         </div>
       )}
