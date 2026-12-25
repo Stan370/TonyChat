@@ -30,7 +30,8 @@ npm run build
 
 ## Great First Contributions
 
-- Adding curated built-in agents in `lib/agents.ts` or playable use-case demos in `public/examples/`
+- Submitting community agents in `data/community-agents.json` or community use cases in `data/community-usecases.json` (or using the **Submit via GitHub** button in `/store` and `/usecases`)
+- Adding playable single-file HTML demos in `public/examples/sites/` (with 16:10 covers in `public/examples/covers/`)
 - Updating model catalogs and provider capabilities in `lib/modelConfig.ts` and `lib/providers.ts`
 - Improving accessibility, mobile ergonomics, and internationalization (i18n)
 - Expanding test coverage in `tests/`

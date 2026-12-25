@@ -6,26 +6,31 @@ import { ArrowRight } from "react-feather";
 import UseCaseCard from "./UseCaseCard";
 import UseCaseModal from "./UseCaseModal";
 import { BUILTIN_AGENTS } from "@/lib/agents";
-import { USE_CASE_CATEGORIES, getUseCase, getUseCasesFor } from "@/lib/usecases";
-import type { UseCase, UseCaseCategory } from "@/lib/types";
-
-type CategoryId = "featured" | UseCaseCategory;
+import { USE_CASE_CATEGORIES, getUseCase, getUseCasesFor, type GalleryCategoryId } from "@/lib/usecases";
+import type { UseCase } from "@/lib/types";
 
 interface UseCaseGalleryProps {
   limit?: number;
-  initialCategory?: CategoryId;
-  /** Opens this use case on mount (deep link). */
+  initialCategory?: GalleryCategoryId;
+  /** Opens this demo on mount (deep link). */
   initialOpenId?: string | null;
   showAllLink?: boolean;
-  onCategoryChange?: (category: CategoryId) => void;
+  onCategoryChange?: (category: GalleryCategoryId) => void;
   onOpenChange?: (useCase: UseCase | null) => void;
 }
 
 const agentsById = Object.fromEntries(BUILTIN_AGENTS.map(a => [a.id, a]));
 
-/** Manus-style use case gallery with category tabs. */
-export default function UseCaseGallery({ limit, initialCategory = "featured", initialOpenId, showAllLink, onCategoryChange, onOpenChange }: UseCaseGalleryProps) {
-  const [category, setCategory] = useState<CategoryId>(initialCategory);
+/** Interactive Playable Artifact Gallery with category tabs. */
+export default function UseCaseGallery({
+  limit,
+  initialCategory = "featured",
+  initialOpenId,
+  showAllLink,
+  onCategoryChange,
+  onOpenChange,
+}: UseCaseGalleryProps) {
+  const [category, setCategory] = useState<GalleryCategoryId>(initialCategory);
   const [open, setOpen] = useState<UseCase | null>(null);
 
   useEffect(() => setCategory(initialCategory), [initialCategory]);
@@ -38,7 +43,7 @@ export default function UseCaseGallery({ limit, initialCategory = "featured", in
     return limit ? all.slice(0, limit) : all;
   }, [category, limit]);
 
-  const select = (next: CategoryId) => {
+  const select = (next: GalleryCategoryId) => {
     setCategory(next);
     onCategoryChange?.(next);
   };
@@ -49,7 +54,7 @@ export default function UseCaseGallery({ limit, initialCategory = "featured", in
 
   return (
     <div>
-      <div role="tablist" aria-label="Use case categories" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+      <div role="tablist" aria-label="Gallery categories" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
         {USE_CASE_CATEGORIES.map(c => (
           <button
             key={c.id}
@@ -74,8 +79,11 @@ export default function UseCaseGallery({ limit, initialCategory = "featured", in
 
       {showAllLink && (
         <div className="mt-6 flex justify-center">
-          <Link href={category === "featured" ? "/usecases" : `/usecases?cat=${category}`} className="btn-secondary">
-            Explore all use cases <ArrowRight size={15} />
+          <Link
+            href={category === "featured" || category === "all" ? "/usecases" : `/usecases?cat=${category}`}
+            className="btn-secondary"
+          >
+            Explore full gallery <ArrowRight size={15} />
           </Link>
         </div>
       )}

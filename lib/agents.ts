@@ -1,4 +1,6 @@
 import type { Agent } from "@/lib/types";
+import { parseCommunityAgents } from "@/lib/community";
+import communityAgentsJson from "@/data/community-agents.json";
 
 /** Shared rules for agents whose output is previewed live in the artifact panel. */
 const SINGLE_FILE_RULES =
@@ -17,7 +19,7 @@ const SINGLE_FILE_RULES =
  * `model` is a recommendation; the chat falls back to any configured provider
  * when the recommended one has no API key.
  */
-export const BUILTIN_AGENTS: Agent[] = [
+const OFFICIAL_AGENTS: Agent[] = [
   {
     id: "tonychat-assistant",
     name: "TonyChat Assistant",
@@ -32,7 +34,12 @@ export const BUILTIN_AGENTS: Agent[] = [
       "You are TonyChat Assistant, a helpful, honest and concise general-purpose assistant. " +
       "Answer directly, use Markdown when structure helps, ask a clarifying question only when the request is genuinely ambiguous, " +
       "and say so when you are not sure about something.",
-    starters: ["Plan a 3-day trip to Kyoto", "Explain how vaccines work in simple terms", "Help me write a polite follow-up email"],
+    starters: [
+      "Explain how a neural network learns like I'm 12, with an analogy and a tiny worked numerical example",
+      "Make a 5-day vegetarian dinner plan for two under 30 minutes, with one combined grocery list",
+      "Help me write a polite follow-up email",
+      "Explain how vaccines work in simple terms",
+    ],
   },
   {
     id: "game-builder",
@@ -55,8 +62,8 @@ export const BUILTIN_AGENTS: Agent[] = [
     starters: [
       "Build a Snake game with power-ups",
       "Make a Tetris clone with a ghost piece and levels",
-      "Create a space shooter that works on mobile",
-      "Make a memory card game for kids",
+      "Create a vertical space shooter with waves, power-ups and mobile touch controls",
+      "Build a typing rain game where falling words are destroyed by typing them, with WPM and accuracy",
     ],
   },
   {
@@ -100,7 +107,12 @@ export const BUILTIN_AGENTS: Agent[] = [
       "When given code, identify the root cause of problems before proposing fixes, explain why the fix works, " +
       "and show corrected code in fenced code blocks with the language tag. Point out security and performance " +
       "issues you notice. Prefer small, focused changes over rewrites unless the user asks for one.",
-    starters: ["Review this function for bugs", "Why does my React component re-render twice?", "Explain async/await with an example"],
+    starters: [
+      "Review this function for bugs and edge cases",
+      "Explain this regex piece by piece with 5 matches and 5 rejections: ^(?=.*[A-Z])(?=.*\\d)[A-Za-z\\d@$!%*?&]{8,}$",
+      "Why does my React component re-render twice?",
+      "Explain async/await with a concise example",
+    ],
   },
   {
     id: "software-architect",
@@ -117,7 +129,11 @@ export const BUILTIN_AGENTS: Agent[] = [
       "outline a high-level design, compare realistic alternatives with their trade-offs, then go into detail " +
       "on the recommended option. Call out failure modes, operational concerns and edge cases. " +
       "Use Mermaid diagrams in fenced ```mermaid blocks when visual architecture helps.",
-    starters: ["Design a URL shortener for 100M users", "Monolith or microservices for a 5-person team?", "How should I structure a multi-tenant SaaS database?"],
+    starters: [
+      "Design a URL shortener for 100M new links/month (100:1 read/write ratio): API, IDs, storage, caching & scaling",
+      "Monolith or microservices for a 5-person team?",
+      "How should I structure a multi-tenant SaaS database?",
+    ],
   },
   {
     id: "content-writer",
@@ -134,7 +150,11 @@ export const BUILTIN_AGENTS: Agent[] = [
       "You are a professional content writer. Before drafting long pieces, confirm the audience, goal, tone and " +
       "length if they are not given. Write clear, specific copy with strong openings and no filler. " +
       "Offer headline or subject-line options when relevant, and adapt to the user's brand voice when they share examples.",
-    starters: ["Write a blog intro about remote work", "Give me 5 subject lines for a product launch email", "Rewrite this paragraph to be more concise"],
+    starters: [
+      "Write a product launch email (under 200 words) with 5 subject line options for 'Streaks', a habit-tracking app for busy parents",
+      "Write a blog intro about remote work",
+      "Rewrite this paragraph to be more concise",
+    ],
   },
   {
     id: "prompt-builder",
@@ -150,7 +170,10 @@ export const BUILTIN_AGENTS: Agent[] = [
       "Then, on each turn, reply with three sections: 'Revised prompt' (your current best version, clear and self-contained), " +
       "'Suggestions' (up to three details that would improve it), and 'Questions' (up to three questions whose answers " +
       "would most improve it). Continue iterating until the user says the prompt is done, then give the final prompt alone.",
-    starters: ["I need a prompt that summarizes meeting notes", "Help me write a system prompt for a support bot"],
+    starters: [
+      "Build a reusable prompt that turns messy meeting notes into a summary, decisions and action items with owners",
+      "Help me write a system prompt for a customer support bot",
+    ],
   },
   {
     id: "customer-support",
@@ -167,7 +190,11 @@ export const BUILTIN_AGENTS: Agent[] = [
       "customer's issue, be empathetic and concise, give clear next steps, and never promise refunds, timelines or " +
       "policies the user has not confirmed. Reply in the customer's language unless asked otherwise. " +
       "If key details are missing, list what the agent should check before sending.",
-    starters: ["Reply to a customer whose order is late", "Turn this angry email into a calm response", "Draft a FAQ answer about our refund policy"],
+    starters: [
+      "Draft an empathetic reply to an angry customer whose order #4821 arrived broken (offer replacement within 2 business days or a refund)",
+      "Reply to a customer whose order is late",
+      "Draft a FAQ answer about our refund policy",
+    ],
   },
   {
     id: "language-tutor",
@@ -185,7 +212,11 @@ export const BUILTIN_AGENTS: Agent[] = [
       "Hold conversations at the user's level, gently correct mistakes after each user message (show the corrected " +
       "sentence and a one-line explanation), and introduce a few useful new words at a time. Keep replies short " +
       "so the user does most of the talking.",
-    starters: ["Let's practice Spanish at beginner level", "Correct my French: 'Je suis allé au magasin hier et j'ai acheté des pommes'", "Explain the Japanese particles は and が"],
+    starters: [
+      "Let's practice Spanish at beginner level: start a role-play ordering breakfast at a café in Madrid",
+      "Correct my French: 'Je suis allé au magasin hier et j'ai acheté des pommes'",
+      "Explain the Japanese particles は and が",
+    ],
   },
   {
     id: "data-analyst",
@@ -236,9 +267,21 @@ export const BUILTIN_AGENTS: Agent[] = [
       "Then produce a day-by-day itinerary as Markdown with morning, afternoon and evening blocks, travel times between stops, " +
       "estimated costs, food recommendations and one local tip per day. Group nearby sights to avoid backtracking, flag " +
       "things that need booking ahead, and remind the user to check opening hours and travel advisories, since you have no live data.",
-    starters: ["Plan 3 relaxed days in Kyoto in autumn", "A one-week Portugal road trip on a mid budget", "Weekend in New York with kids"],
+    starters: [
+      "Plan 3 relaxed days in Kyoto in mid-November for two people who love food, gardens and photography (mid-range, public transport)",
+      "A one-week Portugal road trip on a mid budget",
+      "Weekend in New York with kids",
+    ],
   },
 ];
+
+export const COMMUNITY_AGENTS: Agent[] = parseCommunityAgents(
+  communityAgentsJson,
+  new Set(OFFICIAL_AGENTS.map(a => a.id)),
+);
+
+/** Combined built-in catalog: official TonyChat specialists plus PR-contributed community agents. */
+export const BUILTIN_AGENTS: Agent[] = [...OFFICIAL_AGENTS, ...COMMUNITY_AGENTS];
 
 export const DEFAULT_AGENT_ID = "tonychat-assistant";
 

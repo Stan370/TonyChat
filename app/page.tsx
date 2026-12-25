@@ -132,7 +132,7 @@ export default function Home() {
           <h1 className="text-center text-4xl font-semibold tracking-tight sm:text-5xl">What can I do for you?</h1>
           <p className="mx-auto mt-3 max-w-xl text-center text-muted">
             Bring your own key or sign in with OpenRouter OAuth (free models supported). Run Claude 5.5, GPT-6, Gemini 4, DeepSeek, Groq, or local Ollama
-            with live interactive previews and zero database.
+            with live interactive previews — zero database in guest mode (optional cloud sync; API keys stay local only).
           </p>
 
           <div className="mt-8">
@@ -171,7 +171,7 @@ export default function Home() {
             ))}
           </div>
 
-          {noProviders && (
+          {noProviders ? (
             <div className="mx-auto mt-6 max-w-2xl rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-xs text-fg">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-start gap-2.5">
@@ -211,19 +211,48 @@ export default function Home() {
                 </button>
               </div>
             </div>
+          ) : (
+            <div className="mx-auto mt-6 flex max-w-2xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/25 bg-emerald-500/5 px-3.5 py-2.5 text-xs text-fg">
+              <div className="flex items-center gap-2">
+                <Shield size={14} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span className="text-muted">
+                  <b className="text-fg">Free models ready:</b> OpenRouter OAuth ($0 cap), Google Gemini, Groq &amp; local Ollama · Guest mode uses zero database.
+                </span>
+              </div>
+              <div className="flex items-center gap-2.5">
+                {!MODEL_PROVIDERS.some(p => userAvailability[p]) && (
+                  <button
+                    type="button"
+                    onClick={() => setKeyModalProvider("openrouter")}
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                  >
+                    <Key size={11} /> Start free
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowTrust(true)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 hover:underline dark:text-emerald-300"
+                >
+                  Verify in DevTools →
+                </button>
+              </div>
+            </div>
           )}
         </div>
       </section>
 
-      {/* Use case gallery */}
+      {/* Interactive gallery */}
       <section className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
         <div className="mb-5 flex items-end justify-between gap-4">
           <div>
-            <h2 className="text-2xl font-semibold tracking-tight">Use case gallery</h2>
-            <p className="mt-1 text-sm text-muted">Play an example with no API key, run its prompt, or remix it into something new.</p>
+            <h2 className="text-2xl font-semibold tracking-tight">Interactive gallery</h2>
+            <p className="mt-1 text-sm text-muted">
+              Try live dashboards, tools &amp; games with no API key — then rebuild or remix any of them.
+            </p>
           </div>
           <Link href="/usecases" className="hidden text-sm font-medium text-accent hover:underline sm:block">
-            View all
+            Browse gallery
           </Link>
         </div>
         <UseCaseGallery limit={8} showAllLink />
@@ -234,10 +263,12 @@ export default function Home() {
         <div className="mb-5 flex items-end justify-between gap-4">
           <div>
             <h2 className="text-2xl font-semibold tracking-tight">Featured agents</h2>
-            <p className="mt-1 text-sm text-muted">Specialists with tuned instructions and a recommended model.</p>
+            <p className="mt-1 text-sm text-muted">
+              Specialists with tuned instructions &amp; prompt presets — recommended models auto-fallback to any free model you connect.
+            </p>
           </div>
           <Link href="/store" className="text-sm font-medium text-accent hover:underline">
-            Marketplace
+            All agents
           </Link>
         </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -265,7 +296,7 @@ export default function Home() {
               Agents
             </Link>
             <Link href="/usecases" className="hover:text-fg">
-              Use cases
+              Gallery
             </Link>
             <Link href="/settings" className="hover:text-fg">
               API Keys

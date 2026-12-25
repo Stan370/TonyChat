@@ -1,0 +1,19 @@
+[
+  {
+    "id": "community-saas-pricing-prototype",
+    "title": "SaaS pricing & ROI calculator",
+    "description": "Clickable pricing tiers with annual billing toggle, team-seat slider, live ROI meter and FAQ accordion.",
+    "category": "websites",
+    "featured": true,
+    "emoji": "💳",
+    "agentId": "community-ui-wireframe-studio",
+    "author": "@Stan370",
+    "authorUrl": "https://github.com/Stan370",
+    "prompt": "Build an interactive SaaS pricing page for a developer observability tool with 3 tiers (Hobby, Pro Team, Enterprise), a monthly/annual billing toggle (20% off), a team-seat slider that updates total cost and debugging ROI live, a feature comparison matrix, and an expandable FAQ.",
+    "demo": {
+      "src": "/examples/sites/saas-pricing.html",
+      "cover": "/examples/covers/saas-pricing.jpg",
+      "remixPrompt": "Add a currency switcher (USD / EUR / GBP), a custom Enterprise usage estimator slider, and a dark mode toggle to this pricing prototype."
+    }
+  }
+]

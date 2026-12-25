@@ -1,11 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowUpRight, Copy, Edit2, Heart, MessageSquare, Share2, Trash2, X } from "react-feather";
+import Image from "next/image";
+import Link from "next/link";
+import { ArrowUpRight, Copy, Edit2, GitPullRequest, Heart, MessageSquare, Play, Share2, Trash2, X } from "react-feather";
 import AgentAvatar from "../AgentAvatar";
 import Modal from "../ui/Modal";
 import { PROVIDER_COLORS } from "../ModelSelect";
 import { resolveModel } from "@/lib/modelConfig";
+import { getPlayableDemosForAgent } from "@/lib/usecases";
 import type { Agent, ProviderAvailability } from "@/lib/types";
 
 interface AgentDetailModalProps {
@@ -20,13 +23,28 @@ interface AgentDetailModalProps {
   onCustomize?: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
+  /** Opens the community GitHub PR submission modal pre-filled with this custom agent. */
+  onSubmitToCommunity?: () => void;
 }
 
 /** LobeChat-style assistant detail: description, starters, model and the full system prompt. */
-export default function AgentDetailModal({ agent, availability, favorite, onToggleFavorite, onClose, onStartChat, onShare, onCustomize, onEdit, onDelete }: AgentDetailModalProps) {
+export default function AgentDetailModal({
+  agent,
+  availability,
+  favorite,
+  onToggleFavorite,
+  onClose,
+  onStartChat,
+  onShare,
+  onCustomize,
+  onEdit,
+  onDelete,
+  onSubmitToCommunity,
+}: AgentDetailModalProps) {
   const [showPrompt, setShowPrompt] = useState(false);
   const model = resolveModel(agent.model)?.config;
   const modelUnavailable = model && availability && !availability[model.modelProvider];
+  const playableDemos = getPlayableDemosForAgent(agent.id);
 
   return (
     <Modal onClose={onClose} label={agent.name} size="lg">
@@ -60,7 +78,16 @@ export default function AgentDetailModal({ agent, availability, favorite, onTogg
 
           <h2 className="mt-3 text-2xl font-semibold">{agent.name}</h2>
           <p className="mt-0.5 text-sm text-muted">
-            by {agent.author} · {agent.category}
+            by{" "}
+            {agent.authorUrl ? (
+              <a href={agent.authorUrl} target="_blank" rel="noreferrer" className="font-medium text-accent hover:underline">
+                {agent.author}
+              </a>
+            ) : (
+              agent.author
+            )}{" "}
+            · {agent.category}
+            {agent.community && " · community contribution"}
             {agent.custom && " · created in this browser"}
           </p>
           <p className="mt-3 text-[15px] leading-7">{agent.description}</p>
@@ -80,18 +107,60 @@ export default function AgentDetailModal({ agent, availability, favorite, onTogg
                 <Copy size={15} /> Customize a copy
               </button>
             )}
-            <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-muted">
+            {onSubmitToCommunity && (
+              <button type="button" onClick={onSubmitToCommunity} className="btn-secondary">
+                <GitPullRequest size={15} /> Submit to marketplace
+              </button>
+            )}
+            <span className="ml-auto inline-flex flex-wrap items-center gap-1.5 text-xs text-muted">
               {model ? (
                 <>
                   <span className="h-2 w-2 rounded-full" style={{ background: PROVIDER_COLORS[model.modelProvider] }} />
-                  {model.label}
-                  {modelUnavailable && <span className="text-amber-600 dark:text-amber-400">(not configured, another model will be used)</span>}
+                  <span>Recommended: {model.label}</span>
+                  {modelUnavailable ? (
+                    <span className="text-emerald-700 dark:text-emerald-300">(auto-fallback to your free/ready model)</span>
+                  ) : !model.free ? (
+                    <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                      also works with free models
+                    </span>
+                  ) : null}
                 </>
               ) : (
-                "Works with any model"
+                "Works with any free or BYOK model"
               )}
             </span>
           </div>
+
+          {playableDemos.length > 0 && (
+            <section className="mt-6">
+              <div className="mb-2 flex items-center justify-between">
+                <h3 className="text-sm font-semibold">Live demos in Gallery</h3>
+                <span className="text-xs text-subtle">Try with zero API key</span>
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {playableDemos.slice(0, 4).map(demo => (
+                  <Link
+                    key={demo.id}
+                    href={`/usecases?u=${encodeURIComponent(demo.id)}`}
+                    onClick={onClose}
+                    className="group flex items-center gap-3 rounded-2xl border border-line bg-canvas p-2 transition-colors hover:border-accent/40 hover:bg-elevated"
+                  >
+                    {demo.demo && (
+                      <div className="relative h-12 w-20 shrink-0 overflow-hidden rounded-xl bg-elevated">
+                        <Image src={demo.demo.cover} alt={demo.title} fill sizes="80px" className="object-cover" />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium text-fg group-hover:text-accent">{demo.title}</div>
+                      <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                        <Play size={10} fill="currentColor" /> Play &amp; remix
+                      </div>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
 
           {agent.starters?.length ? (
             <section className="mt-6">

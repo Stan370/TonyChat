@@ -38,7 +38,10 @@ export default function UseCaseCard({ useCase, agent, onOpen }: { useCase: UseCa
         {agent && (
           <div className="mt-auto flex items-center gap-1.5 pt-3 text-xs text-subtle">
             <AgentAvatar avatar={agent.avatar} name={agent.name} background={agent.avatarBg} size={18} shape="circle" />
-            {agent.name}
+            <span className="truncate">{agent.name}</span>
+            {useCase.community && (
+              <span className="ml-auto rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium text-accent">Community</span>
+            )}
           </div>
         )}
       </div>

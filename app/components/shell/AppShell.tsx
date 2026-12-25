@@ -11,7 +11,7 @@ export const NAV_ITEMS = [
   { href: "/", label: "Home", icon: Home },
   { href: "/chat", label: "Chats", icon: MessageSquare },
   { href: "/store", label: "Agents", icon: Grid },
-  { href: "/usecases", label: "Use cases", icon: Zap },
+  { href: "/usecases", label: "Gallery", icon: Zap },
 ];
 
 const GITHUB_URL = "https://github.com/Stan370/TonyChat";

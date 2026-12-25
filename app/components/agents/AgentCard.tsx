@@ -1,6 +1,6 @@
 "use client";
 
-import { Heart } from "react-feather";
+import { Heart, Users } from "react-feather";
 import AgentAvatar from "../AgentAvatar";
 import { PROVIDER_COLORS } from "../ModelSelect";
 import { resolveModel } from "@/lib/modelConfig";
@@ -25,7 +25,14 @@ export default function AgentCard({ agent, favorite, onToggleFavorite, onOpen, v
       <div className="pointer-events-none relative flex items-start gap-3">
         <AgentAvatar avatar={agent.avatar} name={agent.name} background={agent.avatarBg ? `linear-gradient(${agent.avatarBg}, ${agent.avatarBg}), rgb(var(--surface))` : undefined} size={featured ? 56 : 48} />
         <div className="min-w-0 flex-1 pt-0.5">
-          <h3 className="truncate font-semibold">{agent.name}</h3>
+          <div className="flex items-center gap-1.5">
+            <h3 className="truncate font-semibold">{agent.name}</h3>
+            {agent.community && (
+              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold text-accent">
+                <Users size={9} /> Community
+              </span>
+            )}
+          </div>
           <p className="truncate text-xs text-subtle">
             {agent.custom ? "Created by you" : `by ${agent.author}`} · {agent.category}
           </p>
@@ -50,9 +57,19 @@ export default function AgentCard({ agent, favorite, onToggleFavorite, onOpen, v
           <span key={tag} className="tag">{tag}</span>
         ))}
         {model && (
-          <span className="ml-auto inline-flex items-center gap-1 text-[11px] text-subtle">
+          <span
+            className="ml-auto inline-flex items-center gap-1 text-[11px] text-subtle"
+            title={
+              model.free
+                ? `Recommended: ${model.label} (free tier available)`
+                : `Recommended: ${model.label} — automatically falls back to any free or configured model`
+            }
+          >
             <span className="h-1.5 w-1.5 rounded-full" style={{ background: PROVIDER_COLORS[model.modelProvider] }} />
-            {model.label}
+            <span>{model.label}</span>
+            <span className="rounded bg-emerald-500/10 px-1 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+              {model.free ? "free" : "or free"}
+            </span>
           </span>
         )}
       </div>

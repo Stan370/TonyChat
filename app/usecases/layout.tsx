@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Use case gallery",
-  description: "Ready-made AI tasks with playable examples: build browser games and web apps, review code, analyze data and plan trips.",
+  title: "Interactive Gallery",
+  description: "Playable AI-built dashboards, web tools, visual code debuggers and browser games you can run with zero API key and remix in 1 click.",
 };
 
 export default function UseCasesLayout({ children }: { children: React.ReactNode }) {

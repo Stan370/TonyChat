@@ -2,10 +2,11 @@
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Heart, Plus, Search, User } from "react-feather";
+import { GitPullRequest, Heart, Plus, Search, User, Users } from "react-feather";
 import AgentCard from "../components/agents/AgentCard";
 import AgentDetailModal from "../components/agents/AgentDetailModal";
 import AgentFormModal from "../components/AgentFormModal";
+import CommunitySubmitModal from "../components/community/CommunitySubmitModal";
 import { AGENT_CATEGORIES } from "@/lib/agents";
 import {
   buildShareUrl,
@@ -23,7 +24,7 @@ import { copyText } from "@/lib/clipboard";
 import { startChat } from "@/lib/startChat";
 import type { Agent } from "@/lib/types";
 
-type Scope = "all" | "favorites" | "mine";
+type Scope = "all" | "community" | "favorites" | "mine";
 type FormState = { mode: "create" } | { mode: "edit"; agent: Agent } | { mode: "copy"; agent: Agent } | { mode: "import"; agent: Agent } | null;
 
 export default function StorePage() {
@@ -46,6 +47,7 @@ function Marketplace() {
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState("featured");
   const [form, setForm] = useState<FormState>(null);
+  const [submitModal, setSubmitModal] = useState<{ agent?: Agent } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [recents, setRecents] = useState<string[]>([]);
 
@@ -79,6 +81,7 @@ function Marketplace() {
     const q = query.trim().toLowerCase();
     return agents
       .filter(agent => {
+        if (scope === "community" && !agent.community) return false;
         if (scope === "favorites" && !favorites.includes(agent.id)) return false;
         if (scope === "mine" && !agent.custom) return false;
         if (category !== "All" && agent.category !== category) return false;
@@ -145,11 +148,18 @@ function Marketplace() {
         <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="text-3xl font-semibold tracking-tight">Agent marketplace</h1>
-            <p className="mt-1 text-muted">Specialized AI agents for coding, games, writing, learning and more. Create and share your own.</p>
+            <p className="mt-1 text-muted">
+              Specialized official &amp; community AI agents for coding, games, data, writing and more. Create, share, or submit yours via GitHub PR.
+            </p>
           </div>
-          <button type="button" onClick={() => setForm({ mode: "create" })} className="btn-primary shrink-0 self-start whitespace-nowrap sm:self-auto">
-            <Plus size={16} /> Create agent
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <button type="button" onClick={() => setSubmitModal({})} className="btn-secondary shrink-0 whitespace-nowrap">
+              <GitPullRequest size={15} /> Submit via GitHub
+            </button>
+            <button type="button" onClick={() => setForm({ mode: "create" })} className="btn-primary shrink-0 whitespace-nowrap">
+              <Plus size={16} /> Create agent
+            </button>
+          </div>
         </header>
 
         <div className="mt-6 flex flex-col gap-3 sm:flex-row">
@@ -177,6 +187,7 @@ function Marketplace() {
           <aside className="hidden lg:block">
             <nav aria-label="Agent filters" className="sticky top-4 space-y-0.5">
               {scopeButton("all", "All agents", <span className="w-4 text-center">✦</span>, agents.length)}
+              {scopeButton("community", "Community", <Users size={15} />, agents.filter(a => a.community).length)}
               {scopeButton("favorites", "Favorites", <Heart size={15} />, favorites.length)}
               {scopeButton("mine", "My agents", <User size={15} />, agents.filter(a => a.custom).length)}
               <div className="px-3 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wide text-subtle">Categories</div>
@@ -196,9 +207,9 @@ function Marketplace() {
             </nav>
           </aside>
           <div className="-mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:hidden">
-            {(["all", "favorites", "mine"] as Scope[]).map(s => (
+            {(["all", "community", "favorites", "mine"] as Scope[]).map(s => (
               <button key={s} type="button" onClick={() => setScope(s)} className={`shrink-0 rounded-full px-3 py-1.5 text-sm ${scope === s ? "bg-fg text-surface" : "border border-line bg-surface text-muted"}`}>
-                {s === "all" ? "All" : s === "favorites" ? `Favorites (${favorites.length})` : "Mine"}
+                {s === "all" ? "All" : s === "community" ? "Community" : s === "favorites" ? `Favorites (${favorites.length})` : "Mine"}
               </button>
             ))}
             <span className="mx-1 w-px shrink-0 bg-line" />
@@ -231,7 +242,15 @@ function Marketplace() {
             <section>
               <div className="mb-3 flex items-baseline justify-between">
                 <h2 className="text-lg font-semibold">
-                  {scope === "favorites" ? "Favorites" : scope === "mine" ? "My agents" : category === "All" ? "All agents" : category}
+                  {scope === "community"
+                    ? "Community agents"
+                    : scope === "favorites"
+                      ? "Favorites"
+                      : scope === "mine"
+                        ? "My agents"
+                        : category === "All"
+                          ? "All agents"
+                          : category}
                 </h2>
                 <span className="text-sm text-subtle">{filtered.length} agents</span>
               </div>
@@ -266,6 +285,21 @@ function Marketplace() {
                 </div>
               )}
             </section>
+
+            {/* Open community directory callout */}
+            <section className="mt-8 flex flex-col items-start justify-between gap-3 rounded-2xl border border-line bg-surface p-5 sm:flex-row sm:items-center">
+              <div>
+                <h3 className="text-sm font-semibold">Built a great agent? Share it with everyone</h3>
+                <p className="mt-0.5 text-xs text-muted">
+                  TonyChat&apos;s public community catalog lives in{" "}
+                  <code className="rounded bg-elevated px-1 py-0.5 font-mono text-[11px]">data/community-agents.json</code>. Submit yours via a 1-file
+                  GitHub PR or pre-filled Issue.
+                </p>
+              </div>
+              <button type="button" onClick={() => setSubmitModal({})} className="btn-secondary shrink-0 text-xs">
+                <GitPullRequest size={14} /> Submit agent
+              </button>
+            </section>
           </div>
         </div>
       </div>
@@ -285,6 +319,15 @@ function Marketplace() {
               : () => setForm({ mode: "copy", agent: { ...detailAgent, id: newAgentId(), name: `${detailAgent.name} (my copy)`, author: "You", custom: true, featured: false, createdAt: undefined } })
           }
           onEdit={detailAgent.custom ? () => setForm({ mode: "edit", agent: detailAgent }) : undefined}
+          onSubmitToCommunity={
+            detailAgent.custom
+              ? () => {
+                  const target = detailAgent;
+                  closeAgent();
+                  setSubmitModal({ agent: target });
+                }
+              : undefined
+          }
           onDelete={
             detailAgent.custom
               ? () => {
@@ -311,6 +354,14 @@ function Marketplace() {
             if (detailId) closeAgent();
           }}
           onClose={() => setForm(null)}
+        />
+      )}
+
+      {submitModal && (
+        <CommunitySubmitModal
+          initialKind="agent"
+          initialAgent={submitModal.agent}
+          onClose={() => setSubmitModal(null)}
         />
       )}
 
