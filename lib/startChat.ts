@@ -1,7 +1,8 @@
 "use client";
 
-import { createConversation, titleFromText } from "@/lib/agentStore";
-import type { Attachment, Conversation, UseCase } from "@/lib/types";
+import { createConversation, saveMessages, titleFromText } from "@/lib/agentStore";
+import type { SharedArtifactPayload } from "@/lib/artifactShare";
+import type { Attachment, ChatMessage, Conversation, UseCase } from "@/lib/types";
 
 type Navigate = (href: string) => void;
 
@@ -40,4 +41,35 @@ export async function remixUseCase(navigate: Navigate, useCase: UseCase) {
     agentId: useCase.agentId,
     draft: { text: useCase.demo.remixPrompt, attachments: [{ name: fileName, language: "html", content: html }] },
   });
+}
+
+/**
+ * Import a shared artifact into a new chat with the live preview preloaded as v1,
+ * so visitors can iterate right away with full version history & Undo.
+ */
+export function remixArtifact(navigate: Navigate, artifact: Omit<SharedArtifactPayload, "v">) {
+  const agentId = artifact.agentId || "web-builder";
+  const fenceLang = artifact.kind === "svg" ? "svg" : "html";
+  const now = new Date().toISOString();
+  const conversation = createConversation({
+    agentId,
+    title: titleFromText(`Remix: ${artifact.title}`),
+    draft: { text: `Modify "${artifact.title}" to ` },
+  });
+  const seedMessages: ChatMessage[] = [
+    {
+      role: "user",
+      content: `I'm remixing the shared artifact "${artifact.title}". Keep this as version 1 so we can iterate on it.`,
+      createdAt: now,
+    },
+    {
+      role: "assistant",
+      content:
+        `Loaded **${artifact.title}** as v1 for remixing. Tell me what you'd like to change, add, or restyle.\n\n` +
+        `\`\`\`${fenceLang}\n${artifact.code}\n\`\`\``,
+      createdAt: now,
+    },
+  ];
+  saveMessages(conversation.id, seedMessages);
+  navigate(`/chat?c=${conversation.id}`);
 }

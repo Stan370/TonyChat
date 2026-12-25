@@ -9,6 +9,16 @@ export type Segment =
   | { type: "text"; text: string }
   | { type: "code"; lang: string; code: string; closed: boolean; artifact?: ArtifactKind };
 
+export interface PreviewRuntimeError {
+  kind: "error" | "unhandledrejection" | "console";
+  message: string;
+  line?: number;
+  col?: number;
+  stack?: string;
+}
+
+export const PREVIEW_ERROR_MESSAGE_TYPE = "tonychat:preview-error";
+
 const OPEN_FENCE = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/;
 
 /** Parse fenced code blocks (CommonMark-style) so unfinished blocks can be detected while streaming. */
@@ -84,6 +94,60 @@ export function svgDocument(svg: string): string {
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;height:100%;display:flex;align-items:center;justify-content:center;background:#fff}svg{max-width:100%;max-height:100%}</style></head><body>${svg}</body></html>`;
 }
 
+/**
+ * Inject a single-line runtime error bridge into preview HTML so sandboxed
+ * iframes (without allow-same-origin) can report JS exceptions, unhandled
+ * rejections, and console.error calls back to the parent panel via postMessage.
+ * Kept strictly single-line so user line numbers remain accurate.
+ */
+export function injectPreviewErrorBridge(html: string, channelId: string): string {
+  const ch = JSON.stringify(channelId);
+  const type = JSON.stringify(PREVIEW_ERROR_MESSAGE_TYPE);
+  const bridge =
+    `<script>(function(){var ch=${ch},tp=${type},n=0;` +
+    `function send(k,m,l,c,s){if(n++>=12)return;try{parent.postMessage({type:tp,channelId:ch,kind:k,message:String(m||"Runtime error").slice(0,500),line:typeof l==="number"&&l>0?l:undefined,col:typeof c==="number"&&c>0?c:undefined,stack:s?String(s).slice(0,800):undefined},"*");}catch(_){}}` +
+    `window.addEventListener("error",function(e){var er=e&&e.error;send("error",(er&&er.message)||e.message||"Runtime error",e&&e.lineno,e&&e.colno,er&&er.stack);});` +
+    `window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;var m=r&&typeof r==="object"&&"message"in r?r.message:String(r||"Unhandled promise rejection");send("unhandledrejection",m,undefined,undefined,r&&r.stack);});` +
+    `var oe=console.error;console.error=function(){try{var p=[];for(var i=0;i<arguments.length;i++){var a=arguments[i];p.push(a instanceof Error?(a.message||String(a)):typeof a==="object"&&a!==null?JSON.stringify(a):String(a));}if(p.length)send("console",p.join(" "));}catch(_){}if(oe)return oe.apply(console,arguments);};` +
+    `})();</script>`;
+
+  if (/<head[^>]*>/i.test(html)) {
+    return html.replace(/<head[^>]*>/i, match => `${match}${bridge}`);
+  }
+  if (/<html[^>]*>/i.test(html)) {
+    return html.replace(/<html[^>]*>/i, match => `${match}<head>${bridge}</head>`);
+  }
+  if (/<!doctype[^>]*>/i.test(html)) {
+    return html.replace(/<!doctype[^>]*>/i, match => `${match}${bridge}`);
+  }
+  return `${bridge}${html}`;
+}
+
+/** Build a clear follow-up prompt that feeds captured preview runtime errors back to the agent. */
+export function formatArtifactFixPrompt(
+  artifact: Pick<Artifact, "title" | "version" | "kind">,
+  errors: PreviewRuntimeError[],
+): string {
+  const details = errors
+    .slice(0, 5)
+    .map((err, i) => {
+      const loc = err.line ? ` (line ${err.line}${err.col ? `:${err.col}` : ""})` : "";
+      const kindLabel = err.kind === "unhandledrejection" ? "Unhandled promise rejection" : err.kind === "console" ? "Console error" : "Runtime error";
+      const stackLines = err.stack
+        ? `\n  Stack: ${err.stack.split("\n").slice(0, 3).join(" | ").trim()}`
+        : "";
+      return `${i + 1}. [${kindLabel}${loc}] ${err.message}${stackLines}`;
+    })
+    .join("\n");
+
+  const fileType = artifact.kind === "svg" ? "SVG" : "single-file HTML";
+  return (
+    `The live preview of "${artifact.title}" (v${artifact.version}) threw the following runtime error${errors.length === 1 ? "" : "s"}:\n\n` +
+    `${details}\n\n` +
+    `Please fix ${errors.length === 1 ? "this error" : "these errors"} and return the complete, working ${fileType} file without console errors.`
+  );
+}
+
 export interface Artifact {
   /** `${messageIndex}:${blockIndex}` */
   key: string;
@@ -94,6 +158,17 @@ export interface Artifact {
   complete: boolean;
   /** 1-based version number of artifacts in this conversation. */
   version: number;
+}
+
+/** Find the most recent earlier artifact version suitable for one-click Undo. */
+export function findUndoTarget(artifacts: Artifact[], currentKey: string): Artifact | undefined {
+  const idx = artifacts.findIndex(a => a.key === currentKey);
+  if (idx <= 0) return undefined;
+  const current = artifacts[idx];
+  for (let i = idx - 1; i >= 0; i--) {
+    if (artifacts[i].complete && artifacts[i].code !== current.code) return artifacts[i];
+  }
+  return artifacts[idx - 1]?.complete ? artifacts[idx - 1] : undefined;
 }
 
 /** All artifacts in a conversation, oldest first. */
